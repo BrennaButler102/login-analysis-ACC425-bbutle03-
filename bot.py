@@ -1,0 +1,427 @@
+Course = 425
+NETID = "bbutle03"
+
+import csv
+import gzip
+from collections import Counter
+from datetime import date, datetime
+from pathlib import Path
+
+import matplotlib
+
+matplotlib.use("Agg")  # render to file, no display needed
+import matplotlib.pyplot as plt
+
+BASE_DIR = Path(__file__).parent
+DATA_DIR = BASE_DIR / "data"
+LOGIN_LOG = DATA_DIR / "login_log.csv.gz"
+EMPLOYEES = DATA_DIR / "employee_data.csv"
+CHART_DIR = BASE_DIR / "charts"
+FACTS_FILE = BASE_DIR / "FACTS.md"
+EMPLOYEE_LOGINS_CSV = BASE_DIR / "employee_logins.csv"
+
+# Fixed "today" for any staleness / "how long ago" question in this lab.
+TODAY = date(2022, 12, 1)
+
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+
+# ---------- loading ----------
+
+def load_logins(path=LOGIN_LOG):
+    """Read every row of the gzipped login log as a dict."""
+    with gzip.open(path, mode="rt", newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def load_employees(path=EMPLOYEES):
+    """Read employee_data.csv as a list of dicts."""
+    with open(path, newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+DATE_FORMATS = ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y", "%Y/%m/%d")
+
+
+def parse_date(value):
+    """Parse a date string; blank -> None (null). Raises on an unknown format."""
+    value = (value or "").strip()
+    if not value:
+        return None
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).date()
+        except ValueError:
+            pass
+    raise ValueError(f"Unrecognized date: {value!r}")
+
+
+def norm_user(name):
+    """Normalize a username so the two files match despite case/whitespace."""
+    return (name or "").strip().lower()
+
+
+# ---------- facts ----------
+
+def total_attempts(logins):
+    """a. Total login attempts (one row = one attempt)."""
+    return len(logins)
+
+
+def failure_pct(logins):
+    """b. Percentage of all attempts that failed, rounded to 2 dp."""
+    if not logins:
+        return 0.0
+    failures = sum(1 for r in logins if (r.get("LoginSuccess") or "").strip().lower() == "failure")
+    return round(failures / len(logins) * 100, 2)
+
+
+def attempts_by_weekday(logins):
+    """c. Login attempts per day of week, in Monday..Sunday order."""
+    counts = Counter(parse_date(r["Date"]).strftime("%A") for r in logins if parse_date(r["Date"]))
+    return {day: counts.get(day, 0) for day in WEEKDAYS}
+
+
+def weekday_chart(counts, out=CHART_DIR / "logins_by_weekday.png"):
+    """Bar chart of login attempts by day of week. Returns the saved path."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    bars = ax.bar(list(counts), list(counts.values()), color="#4C72B0")
+    ax.bar_label(bars, fmt="{:,.0f}", fontsize=8)
+    ax.set_title("Login attempts by day of week")
+    ax.set_xlabel("Day of week")
+    ax.set_ylabel("Login attempts")
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    return out
+
+
+def avg_attempts_per_employee_active_day(logins, employees):
+    """d. Average attempts per employee per day they were actually active.
+
+    Only usernames that appear in employee_data.csv count as employees.
+    An "active day" is a (employee, Date) pair with at least one attempt,
+    so days an employee had no attempts are not in the denominator.
+    Result = employee attempts / number of employee-active-days, rounded to 2 dp.
+    """
+    employee_ids = {norm_user(e["UserName"]) for e in employees}
+    per_user_day = Counter(
+        (norm_user(r["UserName"]), r["Date"].strip())
+        for r in logins
+        if norm_user(r["UserName"]) in employee_ids
+    )
+    if not per_user_day:
+        return 0.0
+    return round(sum(per_user_day.values()) / len(per_user_day), 2)
+
+
+def employee_name(emp):
+    """'First Last' from whichever parts exist; None (null) if both are missing."""
+    parts = [(emp.get(k) or "").strip() for k in ("FirstName", "LastName")]
+    name = " ".join(p for p in parts if p)
+    return name or None
+
+
+def employee_login_counts(logins, employees, out=EMPLOYEE_LOGINS_CSV):
+    """Every employee with their successful / failed login counts.
+
+    Join: employee_data LEFT JOIN login_log on UserName.
+    - LEFT (employees on the left) so employees who never appear in the log
+      are still listed; their counts are a true 0 (zero matching attempts).
+    - Usernames in the log that are not employees are dropped, since the
+      question is "for every employee".
+    Missing name fields stay null (empty cell in the CSV), never filled in.
+    Sorted by SuccessfulLogins descending, then UserName for stable ties.
+    Returns the rows written.
+    """
+    success, failure = Counter(), Counter()
+    for r in logins:
+        user = norm_user(r["UserName"])
+        result = (r.get("LoginSuccess") or "").strip().lower()
+        if result == "success":
+            success[user] += 1
+        elif result == "failure":
+            failure[user] += 1
+
+    rows = []
+    for emp in employees:
+        user = norm_user(emp["UserName"])
+        rows.append({
+            "UserName": (emp.get("UserName") or "").strip() or None,
+            "EmployeeName": employee_name(emp),
+            "SuccessfulLogins": success.get(user, 0),
+            "FailedLogins": failure.get(user, 0),
+        })
+    rows.sort(key=lambda row: (-row["SuccessfulLogins"], row["UserName"] or ""))
+
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=["UserName", "EmployeeName", "SuccessfulLogins", "FailedLogins"])
+        writer.writeheader()
+        # csv writes None as an empty cell, so nulls stay null.
+        writer.writerows(rows)
+    return rows
+
+
+def username_failure_rates(logins, employees, top=15):
+    """Failure rate (failed / total attempts) for every username in the log.
+
+    Join: login_log LEFT JOIN employee_data on UserName.
+    - The log is the left side: every username with >= 1 attempt is kept,
+      whether or not it is an employee.
+    - Employees with no attempts are excluded (no attempts -> rate undefined,
+      not 0%).
+    - EmployeeName stays null (None) for usernames that aren't employees.
+    Sorted by FailureRate desc, then TotalAttempts desc (a 100% rate over
+    many attempts ranks above 100% over one), then UserName.
+    Returns (top rows, number of distinct usernames).
+    """
+    emp_by_user = {norm_user(e["UserName"]): e for e in employees}
+    total, failed = Counter(), Counter()
+    spelling = {}  # normalized -> username as written in the log
+    for r in logins:
+        user = norm_user(r["UserName"])
+        spelling.setdefault(user, r["UserName"].strip())
+        total[user] += 1
+        if (r.get("LoginSuccess") or "").strip().lower() == "failure":
+            failed[user] += 1
+
+    rows = []
+    for user, n in total.items():
+        emp = emp_by_user.get(user)
+        rows.append({
+            "UserName": emp["UserName"].strip() if emp else spelling[user],
+            "IsEmployee": emp is not None,
+            "EmployeeName": employee_name(emp) if emp else None,
+            "FailedLogins": failed[user],
+            "TotalAttempts": n,
+            "FailureRate": round(failed[user] / n * 100, 2),  # n >= 1 by construction
+        })
+    rows.sort(key=lambda row: (-row["FailureRate"], -row["TotalAttempts"], row["UserName"]))
+    return rows[:top], len(rows)
+
+
+def failure_rate_chart(rows, out=CHART_DIR / "username_failure_rates.png"):
+    """Horizontal bars of the top usernames' failure rates.
+
+    Bar length = failure rate. Color = employee vs. not an employee.
+    Each bar is labeled "failed / total" so a 100% rate built on hundreds of
+    attempts stands apart from 100% on a single attempt.
+    """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    rows = list(reversed(rows))  # highest rate at the top of the chart
+    colors = ["#C44E52" if not r["IsEmployee"] else "#4C72B0" for r in rows]
+    fig, ax = plt.subplots(figsize=(9, max(3, 0.42 * len(rows) + 1.2)))
+    bars = ax.barh([r["UserName"] for r in rows], [r["FailureRate"] for r in rows], color=colors)
+    ax.bar_label(bars, labels=[f"{r['FailedLogins']:,} / {r['TotalAttempts']:,}" for r in rows],
+                 padding=3, fontsize=8)
+    ax.set_xlim(0, 115)
+    ax.set_xlabel("Failure rate (%)  —  label = failed / total attempts")
+    ax.set_title(f"Top {len(rows)} usernames by login failure rate")
+    ax.spines[["top", "right"]].set_visible(False)
+    from matplotlib.patches import Patch
+    ax.legend(handles=[Patch(color="#C44E52", label="Not an employee"),
+                       Patch(color="#4C72B0", label="Employee")],
+              loc="lower right", frameon=False, fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150)
+    plt.close(fig)
+    return out
+
+
+def logins_after_termination(logins, employees):
+    """Every login dated 1+ days after the employee's EndDate.
+
+    Join: login_log INNER JOIN employee_data on UserName — only rows that are
+    both a login and an employee with a non-null EndDate can qualify.
+    Employees with a blank EndDate are skipped (null is not "before" anything).
+    Sorted by LogEntry ascending.
+    """
+    emp_by_user = {norm_user(e["UserName"]): e for e in employees}
+    rows = []
+    for r in logins:
+        emp = emp_by_user.get(norm_user(r["UserName"]))
+        if emp is None:
+            continue
+        end, login_day = parse_date(emp.get("EndDate")), parse_date(r.get("Date"))
+        if end is None or login_day is None:
+            continue
+        if (login_day - end).days >= 1:
+            rows.append({
+                "LogEntry": int(r["LogEntry"]),
+                "EmployeeName": employee_name(emp),
+                "EndDate": end.isoformat(),
+                "LoginDate": login_day.isoformat(),
+                "LoginSuccess": (r.get("LoginSuccess") or "").strip() or None,
+            })
+    rows.sort(key=lambda row: row["LogEntry"])
+    return rows
+
+
+def stale_active_employees(logins, employees, today=TODAY, min_days=30):
+    """Current employees with >= 1 login whose last login is 30+ days before today.
+
+    "Not terminated" = EndDate is null, or EndDate is after `today`
+    (scheduled but not yet effective as of Dec 1, 2022).
+    Join: employee_data INNER JOIN login_log — employees with no logins at
+    all are excluded (no last login date to measure from; null, not 0).
+    Last login = the latest Date of any attempt (success or failure).
+    TimeToLogin = days from that date to `today`. Sorted descending.
+    """
+    last_seen = {}
+    for r in logins:
+        d = parse_date(r.get("Date"))
+        if d is None:
+            continue
+        user = norm_user(r["UserName"])
+        if user not in last_seen or d > last_seen[user]:
+            last_seen[user] = d
+
+    rows = []
+    for emp in employees:
+        end = parse_date(emp.get("EndDate"))
+        if end is not None and end <= today:
+            continue  # terminated
+        last = last_seen.get(norm_user(emp["UserName"]))
+        if last is None:
+            continue  # never logged in
+        days = (today - last).days
+        if days >= min_days:
+            rows.append({"UserName": emp["UserName"].strip(), "LastLoginDate": last.isoformat(),
+                         "TimeToLogin": days})
+    rows.sort(key=lambda row: (-row["TimeToLogin"], row["UserName"]))
+    return rows
+
+
+def non_employee_attempts(logins, employees):
+    """Attempts whose UserName matches no employee (login_log ANTI-JOIN employee_data).
+
+    Returns total, successes, failures, and failures by Country.
+    A blank Country is kept as its own "(missing)" group, not dropped or merged.
+    """
+    employee_ids = {norm_user(e["UserName"]) for e in employees}
+    unmatched = [r for r in logins if norm_user(r["UserName"]) not in employee_ids]
+    result = Counter((r.get("LoginSuccess") or "").strip().lower() for r in unmatched)
+    fail_by_country = Counter(
+        (r.get("Country") or "").strip() or "(missing)"
+        for r in unmatched
+        if (r.get("LoginSuccess") or "").strip().lower() == "failure"
+    )
+    return {
+        "total": len(unmatched),
+        "success": result.get("success", 0),
+        "failure": result.get("failure", 0),
+        "failures_by_country": sorted(fail_by_country.items(), key=lambda kv: (-kv[1], kv[0])),
+    }
+
+
+def md_table(rows, columns):
+    """Render a list of dicts as a markdown table; None shows as an empty cell."""
+    lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
+    for r in rows:
+        lines.append("| " + " | ".join("" if r[c] is None else str(r[c]) for c in columns) + " |")
+    return lines
+
+
+# ---------- output ----------
+
+def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
+    """Compute every fact and write FACTS.md (charts embedded inline)."""
+    logins = load_logins(login_path)
+    employees = load_employees(employee_path)
+
+    total = total_attempts(logins)
+    fail = failure_pct(logins)
+    by_day = attempts_by_weekday(logins)
+    chart = weekday_chart(by_day)
+    avg_active = avg_attempts_per_employee_active_day(logins, employees)
+    emp_rows = employee_login_counts(logins, employees)
+    top_fail, n_usernames = username_failure_rates(logins, employees)
+    fail_chart = failure_rate_chart(top_fail)
+    after_end = logins_after_termination(logins, employees)
+    stale = stale_active_employees(logins, employees)
+    orphan = non_employee_attempts(logins, employees)
+    base = Path(out).parent
+
+    chart_rel = chart.relative_to(Path(out).parent).as_posix()
+    lines = [
+        "# FACTS",
+        "",
+        f"- a. Total login attempts in the data set: {total:,}",
+        f"- b. Percentage of all logins that failed: {fail:.2f}%",
+        "- c. Total login attempts by day of week:",
+        "",
+        "| Day | Login attempts |",
+        "|---|---:|",
+        *[f"| {day} | {n:,} |" for day, n in by_day.items()],
+        "",
+        f"![Login attempts by day of week]({chart_rel})",
+        "",
+        f"- d. Average login attempts per employee per active day: {avg_active:.2f}",
+        "",
+        "## Employee login counts",
+        "",
+        f"- `employee_logins.csv` (employee_data LEFT JOIN login_log on UserName): {len(emp_rows):,} rows",
+        "",
+        "## Failure rate by username (top 15)",
+        "",
+        f"Every username with at least one attempt in the log ({n_usernames:,} distinct), "
+        "employee or not (login_log LEFT JOIN employee_data on UserName). "
+        "Failure rate = failed ÷ total attempts. "
+        "Ties broken by total attempts (more first), then username.",
+        "",
+        "| Rank | UserName | Employee? | EmployeeName | Failed | Total | Failure rate |",
+        "|---:|---|---|---|---:|---:|---:|",
+        *[
+            f"| {i} | {r['UserName']} | {'Yes' if r['IsEmployee'] else 'No'} | "
+            f"{r['EmployeeName'] or ''} | {r['FailedLogins']:,} | {r['TotalAttempts']:,} | "
+            f"{r['FailureRate']:.2f}% |"
+            for i, r in enumerate(top_fail, 1)
+        ],
+        "",
+        f"![Top usernames by login failure rate]({fail_chart.relative_to(base).as_posix()})",
+        "",
+        "## Logins after termination",
+        "",
+        "Logins dated 1+ days after the employee's EndDate "
+        f"(login_log INNER JOIN employee_data; blank EndDate skipped): {len(after_end):,} logins",
+        "",
+        *(md_table(after_end, ["LogEntry", "EmployeeName", "EndDate", "LoginDate", "LoginSuccess"])
+          if after_end else ["_None._"]),
+        "",
+        f"## Current employees with no login in {30}+ days (as of {TODAY.isoformat()})",
+        "",
+        "Not terminated (EndDate blank or after today), at least one login; "
+        f"last login = latest attempt of any result: {len(stale):,} employees",
+        "",
+        *(md_table(stale, ["UserName", "LastLoginDate", "TimeToLogin"]) if stale else ["_None._"]),
+        "",
+        "## Login attempts with no matching employee",
+        "",
+        f"- Total attempts whose UserName is not in employee_data.csv: {orphan['total']:,}",
+        f"- Succeeded: {orphan['success']:,}",
+        f"- Failed: {orphan['failure']:,}",
+        "",
+        "Failures by country:",
+        "",
+        *(md_table([{"Country": c, "Failures": f"{n:,}"} for c, n in orphan["failures_by_country"]],
+                   ["Country", "Failures"]) if orphan["failures_by_country"] else ["_None._"]),
+        "",
+    ]
+    Path(out).write_text("\n".join(lines), encoding="utf-8")
+    return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,
+            "employee_logins_rows": len(emp_rows), "distinct_usernames": n_usernames,
+            "top15_failure_rates": top_fail, "logins_after_termination": len(after_end),
+            "stale_active_employees": len(stale), "non_employee_attempts": orphan}
+
+
+if __name__ == "__main__":
+    facts = write_facts()
+    for key, value in facts.items():
+        if key == "top15_failure_rates":
+            value = ", ".join(f"{r['UserName']} {r['FailureRate']}%" for r in value[:3]) + ", ..."
+        print(f"{key}: {value}")
+    print(f"Wrote {FACTS_FILE}")
