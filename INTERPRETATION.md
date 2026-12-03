@@ -9,8 +9,7 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 Yes, it does make sense as we would expect less logins on the weekend and during the week. The chart makes the login data easier to understand and more visible. 
 
 ## Part 3 — The failure-rate list
-
-[What did you notice at the very top of the username failure-rate ranking, and why is it suspicious?]
+Admin	who was not an employee had		1,277	login in attempts all of which failed. This is odd because it would be weird for an Admin to not have a username and also not be counted as an employee. It seems more like fraudulent behavior because the logins were not working and someone was trying to get it to work. 
 
 **Post-termination logins:** [A sentence or two describing what you found.]
 
