@@ -4709,3 +4709,50 @@ Failures by country:
 | Denmark | 1 |
 | Philippines | 1 |
 | Vietnam | 1 |
+
+## Missing LogEntry numbers
+
+- Total missing LogEntry numbers: 439 (full list in `missing_log_entries.csv`)
+- Separate gaps: 418 — 399 of 1 missing in a row, 17 of 2 missing in a row, 2 of 3 missing in a row
+
+Missing records per date (date taken from the surviving record just before each gap):
+
+| Date | Missing |
+|---|---|
+| 2022-05-28 | 36 |
+| 2022-05-30 | 1 |
+| 2022-05-31 | 20 |
+| 2022-06-01 | 56 |
+| 2022-06-02 | 32 |
+| 2022-06-07 | 32 |
+| 2022-08-02 | 24 |
+| 2022-08-03 | 44 |
+| 2022-08-04 | 63 |
+| 2022-08-05 | 12 |
+| 2022-08-06 | 16 |
+| 2022-08-08 | 59 |
+| 2022-08-09 | 44 |
+
+## Whose records were deleted
+
+Compared against the 472 regular users (active on 60+ dates). Each deleted record's date and hour come from the surviving record just before it, since the log is in time order.
+
+Regular users with zero attempts on every gap date: DSketch54
+
+Hour-of-day pattern of the deleted records:
+
+| Hour | 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 | 21 | 22 | 23 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Missing | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 27 | 66 | 56 | 50 | 43 | 43 | 29 | 33 | 28 | 21 | 17 | 14 | 12 |
+
+Hour pattern alone doesn't single anyone out (many users share an 11–23 pattern); it narrows the field, and the absence test above picks one person from it.
+
+Closest match between the deleted records' hour pattern and each user's own (cosine similarity, 1 = identical; whole log for comparison: 0.759):
+
+| UserName | Similarity | Avg attempts / active day | Hours active |
+|---|---|---|---|
+| ECarluccio12 | 0.996 | 17.8 | 11–23 |
+| DSketch54 | 0.995 | 34.53 | 11–23 |
+| CTaggerty60 | 0.994 | 33.58 | 11–23 |
+| LFitzsimmons94 | 0.993 | 15.62 | 11–23 |
+| HJosephson14 | 0.993 | 43.35 | 11–23 |

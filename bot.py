@@ -3,7 +3,7 @@ NETID = "bbutle03"
 
 import csv
 import gzip
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from pathlib import Path
 
@@ -318,6 +318,94 @@ def non_employee_attempts(logins, employees):
     }
 
 
+MISSING_LOG_CSV = BASE_DIR / "missing_log_entries.csv"
+
+
+def missing_log_entries(logins, out=MISSING_LOG_CSV):
+    """Every LogEntry number absent between the lowest and highest ID.
+
+    LogEntry should rise by exactly 1 per attempt, so any skipped number is a
+    deleted record. Writes the full list (ascending) to missing_log_entries.csv.
+    Returns (missing ids, gaps) where gaps are (first, last) runs of consecutive
+    missing ids.
+    """
+    ids = sorted(int(r["LogEntry"]) for r in logins)
+    present = set(ids)
+    missing = [i for i in range(ids[0], ids[-1] + 1) if i not in present]
+
+    gaps = []
+    for m in missing:
+        if gaps and m == gaps[-1][1] + 1:
+            gaps[-1][1] = m
+        else:
+            gaps.append([m, m])
+
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(["LogEntry"])
+        writer.writerows([m] for m in missing)
+    return missing, [tuple(g) for g in gaps]
+
+
+def deletion_suspects(logins, missing, min_active_days=60, top=5):
+    """Evidence for whose login records were deleted.
+
+    The deleted rows are gone, but each one sat between surviving neighbors,
+    and the log is in time order, so the previous surviving row gives the
+    deleted row's date and hour. Three tests are compared against every
+    "regular" user (active on >= min_active_days dates):
+      1. Absence: which regular users have zero attempts on every gap date?
+      2. Hour profile: cosine similarity between the hour-of-day pattern of
+         the deleted rows and each user's own hour-of-day pattern.
+      3. Volume: deleted rows per gap date vs. the user's attempts per active day.
+    """
+    by_id = {int(r["LogEntry"]): r for r in logins}
+
+    def previous(m):
+        j = m - 1
+        while j not in by_id:
+            j -= 1
+        return by_id[j]
+
+    est = [previous(m) for m in missing]
+    missing_per_date = Counter(r["Date"] for r in est)
+    missing_hours = Counter(int(r["LoginTime"][:2]) for r in est)
+    gap_dates = set(missing_per_date)
+
+    dates_by_user, hours_by_user, per_day = defaultdict(set), defaultdict(Counter), defaultdict(Counter)
+    all_hours = Counter()
+    for r in logins:
+        u, h = r["UserName"].strip(), int(r["LoginTime"][:2])
+        dates_by_user[u].add(r["Date"])
+        hours_by_user[u][h] += 1
+        per_day[u][r["Date"]] += 1
+        all_hours[h] += 1
+
+    def cosine(a, b):
+        dot = sum(a[h] * b[h] for h in range(24))
+        na = sum(a[h] ** 2 for h in range(24)) ** 0.5
+        nb = sum(b[h] ** 2 for h in range(24)) ** 0.5
+        return dot / (na * nb) if na and nb else 0.0
+
+    regular = [u for u, ds in dates_by_user.items() if len(ds) >= min_active_days]
+    absent_all = sorted(u for u in regular if not (dates_by_user[u] & gap_dates))
+    similarity = sorted(((round(cosine(missing_hours, hours_by_user[u]), 3), u) for u in regular),
+                        reverse=True)[:top]
+    profile = {u: {"active_days": len(dates_by_user[u]),
+                   "avg_per_active_day": round(sum(per_day[u].values()) / len(per_day[u]), 2),
+                   "first_hour": min(hours_by_user[u]), "last_hour": max(hours_by_user[u])}
+               for u in set(absent_all) | {u for _, u in similarity}}
+    return {
+        "missing_per_date": sorted(missing_per_date.items()),
+        "missing_hours": [missing_hours.get(h, 0) for h in range(24)],
+        "all_log_similarity": round(cosine(missing_hours, all_hours), 3),
+        "regular_users": len(regular),
+        "absent_all_gap_dates": absent_all,
+        "hour_similarity_top": similarity,
+        "profiles": profile,
+    }
+
+
 def md_table(rows, columns):
     """Render a list of dicts as a markdown table; None shows as an empty cell."""
     lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
@@ -344,6 +432,9 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     after_end = logins_after_termination(logins, employees)
     stale = stale_active_employees(logins, employees)
     orphan = non_employee_attempts(logins, employees)
+    missing, gaps = missing_log_entries(logins)
+    suspects = deletion_suspects(logins, missing)
+    gap_sizes = Counter(b - a + 1 for a, b in gaps)
     base = Path(out).parent
 
     chart_rel = chart.relative_to(Path(out).parent).as_posix()
@@ -410,12 +501,54 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         *(md_table([{"Country": c, "Failures": f"{n:,}"} for c, n in orphan["failures_by_country"]],
                    ["Country", "Failures"]) if orphan["failures_by_country"] else ["_None._"]),
         "",
+        "## Missing LogEntry numbers",
+        "",
+        f"- Total missing LogEntry numbers: {len(missing):,} "
+        f"(full list in `missing_log_entries.csv`)",
+        f"- Separate gaps: {len(gaps):,} — "
+        + ", ".join(f"{n:,} of {size} missing in a row" for size, n in sorted(gap_sizes.items())),
+        "",
+        "Missing records per date (date taken from the surviving record just before each gap):",
+        "",
+        *md_table([{"Date": d, "Missing": n} for d, n in suspects["missing_per_date"]], ["Date", "Missing"]),
+        "",
+        "## Whose records were deleted",
+        "",
+        f"Compared against the {suspects['regular_users']:,} regular users "
+        "(active on 60+ dates). Each deleted record's date and hour come from the "
+        "surviving record just before it, since the log is in time order.",
+        "",
+        "Regular users with zero attempts on every gap date: "
+        + (", ".join(suspects["absent_all_gap_dates"]) or "_none_"),
+        "",
+        "Hour-of-day pattern of the deleted records:",
+        "",
+        "| Hour | " + " | ".join(f"{h:02d}" for h in range(24)) + " |",
+        "|---|" + "---:|" * 24,
+        "| Missing | " + " | ".join(str(n) for n in suspects["missing_hours"]) + " |",
+        "",
+        "Hour pattern alone doesn't single anyone out (many users share an 11–23 pattern); "
+        "it narrows the field, and the absence test above picks one person from it.",
+        "",
+        "Closest match between the deleted records' hour pattern and each user's own "
+        f"(cosine similarity, 1 = identical; whole log for comparison: {suspects['all_log_similarity']}):",
+        "",
+        *md_table([{"UserName": u, "Similarity": sim,
+                    "Avg attempts / active day": suspects["profiles"][u]["avg_per_active_day"],
+                    "Hours active": f"{suspects['profiles'][u]['first_hour']:02d}–"
+                                    f"{suspects['profiles'][u]['last_hour']:02d}"}
+                   for sim, u in suspects["hour_similarity_top"]],
+                  ["UserName", "Similarity", "Avg attempts / active day", "Hours active"]),
+        "",
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")
     return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,
             "employee_logins_rows": len(emp_rows), "distinct_usernames": n_usernames,
             "top15_failure_rates": top_fail, "logins_after_termination": len(after_end),
-            "stale_active_employees": len(stale), "non_employee_attempts": orphan}
+            "stale_active_employees": len(stale), "non_employee_attempts": orphan["total"],
+            "missing_log_entries": len(missing), "gaps": len(gaps),
+            "absent_on_all_gap_dates": suspects["absent_all_gap_dates"],
+            "closest_hour_match": suspects["hour_similarity_top"][:3]}
 
 
 if __name__ == "__main__":
