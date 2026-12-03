@@ -19,13 +19,14 @@ Admin	who was not an employee had		1,277	login in attempts all of which failed. 
 
 ## Part 4 — Who deleted the records
 
-Your candidate and one-sentence reasoning:
-
-[Your answer and reasoning.]
+Your candidate and one-sentence reasoning:DSketch54 because he was someone who made about 34 attemps a day and then it drops to zero during the 13 gap dates. For example, HJosephson14's records are all still there on those days so the deleted records were not his. If someone deleted records to hide activity, his records would be gone but they are not.  
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+Agent's answer: DSketch54 (David Sketch).
+
+DSketch54 is the only one of 472 users with zero recorded activity on all 13 dates where LogEntry numbers are missing, despite averaging about 34 attempts per active day the rest of the period, and he resumes normal activity immediately after each gap window. The 439 deleted records match his own login pattern closely: they fall only in his 11:00–23:59 active hours (0.995 similarity) and run at about 34 per day, the same as his daily volume, which indicates the deleted records were his own and makes him the most likely person to have removed them.
+
+- Do you agree? Yes, I do agree because it flagged the person who had no login entry missing numbers even when he has many attempts during other days throughout the period. 
 
 ## Part 5 — Holidays
 
