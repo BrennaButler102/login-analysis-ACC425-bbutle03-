@@ -11,11 +11,11 @@ Yes, it does make sense as we would expect less logins on the weekend and during
 ## Part 3 — The failure-rate list
 Admin	who was not an employee had		1,277	login in attempts all of which failed. This is odd because it would be weird for an Admin to not have a username and also not be counted as an employee. It seems more like fraudulent behavior because the logins were not working and someone was trying to get it to work. 
 
-**Post-termination logins:** [A sentence or two describing what you found.]
+**Post-termination logins:** There were 4,595 logins that were after an employees end date. One employee many login attempts about nine years after he was terminated and some of the logins were successful and some were not. This continued for many months.
 
-**Inactive accounts (30+ days, not terminated):** [A sentence or two describing what you found.]
+**Inactive accounts (30+ days, not terminated):** There were two employees who have not logged in in the past 30 days. It shows the last date of login and the time to the login along with the username being AFilon70 and EJeanneau51.
 
-**Non-employee logins:** [A sentence or two describing what you found.]
+**Non-employee logins:** There were 1,277 logins that do not match with any employee and the failure rate by country cites China at the most. 
 
 ## Part 4 — Who deleted the records
 
