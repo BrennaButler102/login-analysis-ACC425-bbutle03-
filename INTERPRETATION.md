@@ -6,7 +6,7 @@ This file is entirely yours — `bot.py` never reads or writes it. `FACTS.md`, t
 
 ## Part 2 — Logins by day of week
 
-Yes, it does make sense as we would expect less logins on the weekend and during the week.
+Yes, it does make sense as we would expect less logins on the weekend and during the week. The chart makes the login data easier to understand and more visible. 
 
 ## Part 3 — The failure-rate list
 
