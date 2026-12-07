@@ -3,6 +3,7 @@ NETID = "bbutle03"
 
 import csv
 import gzip
+import math
 from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -407,6 +408,160 @@ def deletion_suspects(logins, missing, min_active_days=60, top=5):
     }
 
 
+DISTANCE_CSV = BASE_DIR / "distance_flags.csv"
+MIN_DISTANCE_MILES = 100   # below this, treat a move as IP-geolocation noise
+MAX_GROUND_MPH = 60        # faster than this door-to-door, the trip needs a flight
+EARTH_RADIUS_MILES = 3958.8
+
+
+def haversine_miles(lat1, lon1, lat2, lon2):
+    """Great-circle distance in miles between two latitude/longitude points."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * EARTH_RADIUS_MILES * math.asin(math.sqrt(h))
+
+
+def login_pairs_us(logins):
+    """Every username's consecutive U.S. login attempts, with distance and time.
+
+    Only rows with Country == United States and a latitude/longitude are used
+    (a blank coordinate stays null and the row is skipped, not treated as 0).
+    Each user's attempts are ordered by Date, LoginTime, then LogEntry.
+    """
+    by_user = defaultdict(list)
+    for r in logins:
+        if (r.get("Country") or "").strip() != "United States":
+            continue
+        lat, lon = (r.get("Latitude") or "").strip(), (r.get("Longitude") or "").strip()
+        if not lat or not lon:
+            continue
+        by_user[r["UserName"].strip()].append(r)
+
+    pairs = []
+    for user in sorted(by_user):
+        rows = sorted(by_user[user], key=lambda r: (r["Date"], r["LoginTime"], int(r["LogEntry"])))
+        for a, b in zip(rows, rows[1:]):
+            ta = datetime.fromisoformat(f"{a['Date'].strip()} {a['LoginTime'].strip()}")
+            tb = datetime.fromisoformat(f"{b['Date'].strip()} {b['LoginTime'].strip()}")
+            hours = (tb - ta).total_seconds() / 3600
+            miles = haversine_miles(float(a["Latitude"]), float(a["Longitude"]),
+                                    float(b["Latitude"]), float(b["Longitude"]))
+            pairs.append((user, a, b, miles, hours))
+    return pairs
+
+
+def distance_flags(logins, employees, out=DISTANCE_CSV):
+    """Flag consecutive U.S. logins that are too far apart for the time between them.
+
+    Expectation: a person's next login is either near the last one, or far
+    enough away in time that they could have driven there. A pair is flagged
+    when BOTH hold:
+      - distance > MIN_DISTANCE_MILES (100): smaller jumps are within the error
+        of IP-based location, and
+      - implied speed (distance / elapsed hours) > MAX_GROUND_MPH (60): the move
+        couldn't be made by car door to door, so it needs a flight, or the two
+        logins weren't made by the same person in the same place.
+    Zero elapsed time with distance > 100 miles counts as infinite speed.
+    Writes distance_flags.csv (fastest first) and returns (flags, all pairs, summary).
+    """
+    emp_by_user = {norm_user(e["UserName"]): e for e in employees}
+    pairs = login_pairs_us(logins)
+    flags = []
+    for user, a, b, miles, hours in pairs:
+        if miles <= MIN_DISTANCE_MILES:
+            continue
+        mph = miles / hours if hours > 0 else float("inf")
+        if mph <= MAX_GROUND_MPH:
+            continue
+        emp = emp_by_user.get(norm_user(user))
+        flags.append({
+            "UserName": user,
+            "EmployeeName": employee_name(emp) if emp else None,
+            "PrevLogEntry": int(a["LogEntry"]), "PrevDate": a["Date"].strip(),
+            "PrevTime": a["LoginTime"].strip(), "PrevState": a["State"].strip(),
+            "PrevLat": a["Latitude"].strip(), "PrevLon": a["Longitude"].strip(),
+            "PrevIP": a["IPAddress"].strip(), "PrevResult": a["LoginSuccess"].strip(),
+            "NextLogEntry": int(b["LogEntry"]), "NextDate": b["Date"].strip(),
+            "NextTime": b["LoginTime"].strip(), "NextState": b["State"].strip(),
+            "NextLat": b["Latitude"].strip(), "NextLon": b["Longitude"].strip(),
+            "NextIP": b["IPAddress"].strip(), "NextResult": b["LoginSuccess"].strip(),
+            "DistanceMiles": round(miles, 1),
+            "ElapsedHours": round(hours, 2),
+            "ImpliedMPH": round(mph, 1) if mph != float("inf") else "inf",
+            "SameDay": "Yes" if a["Date"].strip() == b["Date"].strip() else "No",
+            "SameState": "Yes" if a["State"].strip() == b["State"].strip() else "No",
+            "SameIP": "Yes" if a["IPAddress"].strip() == b["IPAddress"].strip() else "No",
+        })
+    flags.sort(key=lambda f: (-(f["ImpliedMPH"] if f["ImpliedMPH"] != "inf" else 1e18),
+                              f["UserName"], f["PrevLogEntry"]))
+
+    fields = list(flags[0]) if flags else ["UserName"]
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(flags)
+
+    moved = [p for p in pairs if p[3] > MIN_DISTANCE_MILES]
+    summary = {
+        "pairs": len(pairs),
+        "within_7mi_pct": round(sum(1 for p in pairs if p[3] <= 7) / len(pairs) * 100, 2) if pairs else None,
+        "moved_over_min": len(moved),
+        "moved_over_min_same_state": sum(1 for p in moved if p[1]["State"].strip() == p[2]["State"].strip()),
+        "flagged": len(flags),
+        "flagged_same_day": sum(1 for f in flags if f["SameDay"] == "Yes"),
+        "flagged_by_user": sorted(Counter(f["UserName"] for f in flags).items(), key=lambda kv: (-kv[1], kv[0])),
+        "over_500mph": sum(1 for p in moved if (p[4] <= 0 or p[3] / p[4] > 500)),
+    }
+    return flags, pairs, summary
+
+
+def distance_chart(pairs, flags, out=CHART_DIR / "distance_flags.png"):
+    """Elapsed time vs. distance for consecutive U.S. logins, flagged pairs in red.
+
+    Both axes are log scale so a 2-mile and a 2,000-mile move are both
+    visible. Gray = every pair that moved at all (context); red = flagged.
+    The dashed line is 60 mph and the dotted line is 100 miles: flagged pairs
+    are the ones above both, i.e. too far for the time between them.
+    """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    flagged_ids = {(f["PrevLogEntry"], f["NextLogEntry"]) for f in flags}
+    moved = [(max(p[4], 1 / 60), p[3]) for p in pairs
+             if p[3] > 0.5 and (int(p[1]["LogEntry"]), int(p[2]["LogEntry"])) not in flagged_ids]
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    ax.scatter([m[0] for m in moved], [m[1] for m in moved], s=4, color="#B0B7C3", alpha=0.5,
+               linewidths=0, label=f"Other consecutive pairs that moved > 0.5 mi ({len(moved):,})")
+    users = [u for u, _ in Counter(f["UserName"] for f in flags).most_common()]
+    palette = ["#C44E52", "#DD8452", "#8172B3", "#937860"]
+    for i, u in enumerate(users):
+        fu = [f for f in flags if f["UserName"] == u]
+        ax.scatter([max(f["ElapsedHours"], 1 / 60) for f in fu], [f["DistanceMiles"] for f in fu],
+                   s=28, color=palette[i % len(palette)], edgecolors="black", linewidths=0.4,
+                   label=f"Flagged: {u} ({len(fu)})", zorder=3)
+    xs = [1 / 60, 400]
+    ax.plot(xs, [x * MAX_GROUND_MPH for x in xs], "--", color="#333", linewidth=1,
+            label=f"{MAX_GROUND_MPH} mph (fastest plausible by car)")
+    ax.axhline(MIN_DISTANCE_MILES, linestyle=":", color="#333", linewidth=1,
+               label=f"{MIN_DISTANCE_MILES} mi (below = location noise)")
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xlim(1 / 60, 400)
+    ax.set_ylim(0.5, 4000)
+    ax.set_xlabel("Hours since the user's previous login (log scale)")
+    ax.set_ylabel("Miles from the previous login (log scale)")
+    ax.set_title("Consecutive U.S. logins: distance vs. time between them")
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(
+        lambda v, _: f"{v * 60:.0f} min" if v < 1 else f"{v:,.0f} h"))
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}" if v >= 1 else f"{v:g}"))
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(out, dpi=150, metadata={"Software": None})
+    plt.close(fig)
+    return out
+
+
 HOLIDAY_CSV = BASE_DIR / "holiday_summary.csv"
 
 # Company-closed holidays in 2022.
@@ -618,6 +773,8 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     gap_sizes = Counter(b - a + 1 for a, b in gaps)
     holidays = holiday_summary(logins)
     hol_chart = holiday_chart(holidays)
+    dist_flags, dist_pairs, dist = distance_flags(logins, employees)
+    dist_chart = distance_chart(dist_pairs, dist_flags)
     base = Path(out).parent
 
     chart_rel = chart.relative_to(Path(out).parent).as_posix()
@@ -751,6 +908,32 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
           ([f"- **{r['Holiday']}**: {r['Finding']}"]
            + ([f"  - Investigate: {r['Investigate']}"] if r["Investigate"] else []))],
         "",
+        "## Travel distance between consecutive U.S. logins",
+        "",
+        "Only U.S. logins. Each user's attempts are put in time order and every consecutive pair "
+        "is measured: great-circle (haversine) distance in miles between the two lat/long points, "
+        "hours between them, and implied speed = miles ÷ hours.",
+        "",
+        f"**Expectation / threshold:** a pair is flagged when it is more than {MIN_DISTANCE_MILES} miles "
+        f"apart (smaller jumps are within the error of IP-based location) **and** the implied speed is "
+        f"over {MAX_GROUND_MPH} mph (too fast to drive door to door, so the trip would need a flight, "
+        f"or the logins weren't made by the same person in the same place).",
+        "",
+        f"- Consecutive U.S. pairs measured: {dist['pairs']:,}",
+        f"- Pairs within 7 miles of the previous login: {dist['within_7mi_pct']:.2f}%",
+        f"- Pairs more than {MIN_DISTANCE_MILES} miles apart: {dist['moved_over_min']:,} "
+        f"({dist['moved_over_min_same_state']:,} of them within the same state)",
+        f"- Pairs requiring over 500 mph (faster than a jet): {dist['over_500mph']:,}",
+        f"- **Pairs flagged: {dist['flagged']:,}** (full detail in `distance_flags.csv`)",
+        f"- **Flagged pairs on the same day: {dist['flagged_same_day']:,}**",
+        "",
+        "Flagged pairs by user:",
+        "",
+        *md_table([{"UserName": u, "Flagged pairs": n} for u, n in dist["flagged_by_user"]],
+                  ["UserName", "Flagged pairs"]),
+        "",
+        f"![Distance vs. time between consecutive U.S. logins]({dist_chart.relative_to(base).as_posix()})",
+        "",
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")
     return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,
@@ -760,7 +943,9 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
             "missing_log_entries": len(missing), "gaps": len(gaps),
             "absent_on_all_gap_dates": suspects["absent_all_gap_dates"],
             "closest_hour_match": suspects["hour_similarity_top"][:3],
-            "holidays": {r["Holiday"]: (r["ActualLogins"], r["BaselineSameWeekdayAvg"]) for r in holidays}}
+            "holidays": {r["Holiday"]: (r["ActualLogins"], r["BaselineSameWeekdayAvg"]) for r in holidays},
+            "distance_flagged": dist["flagged"], "distance_flagged_same_day": dist["flagged_same_day"],
+            "distance_flagged_by_user": dist["flagged_by_user"]}
 
 
 if __name__ == "__main__":

@@ -45,7 +45,14 @@ Thanksgiving: Matches expectation: 180 logins, 2.13% of a normal Thursday and be
 
 Your threshold and what the bot flagged:
 
-[What threshold or rule did you use, and how many pairs did it flag?]
+**Rule:** Using only U.S. logins, I put each user's attempts in time order and measured every consecutive pair: straight-line (haversine) distance between the two latitude/longitude points, hours between them, and implied speed (miles ÷ hours). I expect a person's next login to be either close to the last one or far enough away in time that they could have driven there. A pair is flagged when it is **more than 100 miles apart AND would need more than 60 mph** to cover. Under 100 miles is within the error of IP-based location, and 60 mph is about the fastest realistic door-to-door driving speed, so anything faster would need a flight or wasn't the same person in the same place. I didn't use a "faster than a jet" (500 mph) rule because no pair in the data comes close: it would flag nothing.
+
+**What the bot flagged:** **47 pairs, 0 on the same day.** 46 belong to **MPiddlesden66** (Marney Piddlesden) and 1 to **DGrose49**. For context, 97.84% of the 1,281,988 consecutive pairs are within 7 miles, and a user's location never changes within a day. Of the 952 pairs more than 100 miles apart, 873 stay within one state and are slow enough to drive, so they aren't flagged. Full list: `distance_flags.csv`; chart: `charts/distance_flags.png`.
+
+**Three flagged pairs and my call on each:**
+1. **MPiddlesden66, LogEntry 5324631 → 5324938:** Champaign, IL at 23:46 on 6/16 to Santa Barbara, CA at 07:53 on 6/17. That's 1,782 miles in 8.1 hours (219 mph), and the California attempt failed. **Investigate.** One overnight flight is possible, but this user makes the same Illinois↔California switch 67 times in seven months, often a late-night login in one state and a ~07:50 login in the other the next morning. Nobody flies red-eyes twice a week, so this looks like a shared login or two people using one account.
+2. **MPiddlesden66, LogEntry 5300683 → 5301005:** Santa Barbara, CA at 23:10 on 6/13 to Champaign, IL at 07:49 on 6/14. That's 1,766 miles in 8.6 hours (204 mph). The Illinois login comes from 165.254.183.26, a shared company address used by 274 accounts. **Investigate.** A company network login 8.6 hours after a California home login means either someone else is at the office using these credentials, or she's connecting remotely in a way that makes her appear to be at the office. Check with the employee and IT which it is.
+3. **DGrose49, LogEntry 6248846 → 6249170:** 11/15 at 23:50 to 11/16 at 07:57, 492 miles in 8.1 hours (60.6 mph), only just over the threshold, both labeled Kansas. **Explainable.** The second point is exactly 38, −97, a default placeholder point in central Kansas that location lookups use when they only know the country (20,814 logins in the log sit on it). The distance is a location-data artifact, not travel.
 
 The agent's take:
 - Agent's answer: [paste it]

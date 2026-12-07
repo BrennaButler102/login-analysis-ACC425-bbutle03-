@@ -4777,3 +4777,25 @@ Which holiday doesn't match (fewer logins than an average Sunday = matches):
   - Investigate: (1) Confirm no attempt succeeded: check authentication/VPN server logs and any lockouts or password resets for EJeanneau51 that day. (2) Why account lockout and alerting did not stop 8,444 failures. (3) Why EJeanneau51 was targeted (leaked credentials, phishing, privileged access). (4) Whether the same IPs or country tried other accounts elsewhere in the log.
 - **Labor Day**: Matches expectation: 169 logins, 2.13% of a normal Monday and below the average Sunday (717).
 - **Thanksgiving**: Matches expectation: 180 logins, 2.13% of a normal Thursday and below the average Sunday (717).
+
+## Travel distance between consecutive U.S. logins
+
+Only U.S. logins. Each user's attempts are put in time order and every consecutive pair is measured: great-circle (haversine) distance in miles between the two lat/long points, hours between them, and implied speed = miles ÷ hours.
+
+**Expectation / threshold:** a pair is flagged when it is more than 100 miles apart (smaller jumps are within the error of IP-based location) **and** the implied speed is over 60 mph (too fast to drive door to door, so the trip would need a flight, or the logins weren't made by the same person in the same place).
+
+- Consecutive U.S. pairs measured: 1,281,988
+- Pairs within 7 miles of the previous login: 97.84%
+- Pairs more than 100 miles apart: 952 (873 of them within the same state)
+- Pairs requiring over 500 mph (faster than a jet): 0
+- **Pairs flagged: 47** (full detail in `distance_flags.csv`)
+- **Flagged pairs on the same day: 0**
+
+Flagged pairs by user:
+
+| UserName | Flagged pairs |
+|---|---|
+| MPiddlesden66 | 46 |
+| DGrose49 | 1 |
+
+![Distance vs. time between consecutive U.S. logins](charts/distance_flags.png)
