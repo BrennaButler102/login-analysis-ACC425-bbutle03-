@@ -39,12 +39,16 @@ Independence Day: Does not match: 8,533 attempts (103.83% of a normal Monday). 8
 Investigate: (1) Confirm no attempt succeeded: check authentication/VPN server logs and any lockouts or password resets for EJeanneau51 that day. (2) Why account lockout and alerting did not stop 8,444 failures. (3) Why EJeanneau51 was targeted (leaked credentials, phishing, privileged access). (4) Whether the same IPs or country tried other accounts elsewhere in the log.
 Labor Day: Matches expectation: 169 logins, 2.13% of a normal Monday and below the average Sunday (717).
 Thanksgiving: Matches expectation: 180 logins, 2.13% of a normal Thursday and below the average Sunday (717).
+
 - Do you agree? Yes I do agree with it because it states that July 4th is abnormal and doesn't match the other holidays. The other holidays had only a hundreded to two hundred logins which is about 2% of a normal day but July 4th had over 104% of a normal Monday. Most of the attempts were from one account not inside the US and it was faster than what a normal person can type so it seems to be a hacker. 
 
 ## Part 6 — Travel distance
 
 Your threshold and what the bot flagged:
+The threshold rule used was the straight line distance between consecutive logins from their coordinates and the hours between them and then what that speed implies. For example, a pair is flagged when it is more than 100 miles apart because that would need more than 60 mph which is about the fastest realistic driving speed because anything more needs a flight. 46 of the 47 flags come from MPiddlesden66 which switches between Illinois and California which is about 1,780 miles apart and is often a late night login in one state and an early login the next morning so the only option would be an overnight flight but that seems strange. 
 
+The agent's take:
+- Agent's answer:
 **Rule:** Using only U.S. logins, I put each user's attempts in time order and measured every consecutive pair: straight-line (haversine) distance between the two latitude/longitude points, hours between them, and implied speed (miles ÷ hours). I expect a person's next login to be either close to the last one or far enough away in time that they could have driven there. A pair is flagged when it is **more than 100 miles apart AND would need more than 60 mph** to cover. Under 100 miles is within the error of IP-based location, and 60 mph is about the fastest realistic door-to-door driving speed, so anything faster would need a flight or wasn't the same person in the same place. I didn't use a "faster than a jet" (500 mph) rule because no pair in the data comes close: it would flag nothing.
 
 **What the bot flagged:** **47 pairs, 0 on the same day.** 46 belong to **MPiddlesden66** (Marney Piddlesden) and 1 to **DGrose49**. For context, 97.84% of the 1,281,988 consecutive pairs are within 7 miles, and a user's location never changes within a day. Of the 952 pairs more than 100 miles apart, 873 stay within one state and are slow enough to drive, so they aren't flagged. Full list: `distance_flags.csv`; chart: `charts/distance_flags.png`.
@@ -53,10 +57,9 @@ Your threshold and what the bot flagged:
 1. **MPiddlesden66, LogEntry 5324631 → 5324938:** Champaign, IL at 23:46 on 6/16 to Santa Barbara, CA at 07:53 on 6/17. That's 1,782 miles in 8.1 hours (219 mph), and the California attempt failed. **Investigate.** One overnight flight is possible, but this user makes the same Illinois↔California switch 67 times in seven months, often a late-night login in one state and a ~07:50 login in the other the next morning. Nobody flies red-eyes twice a week, so this looks like a shared login or two people using one account.
 2. **MPiddlesden66, LogEntry 5300683 → 5301005:** Santa Barbara, CA at 23:10 on 6/13 to Champaign, IL at 07:49 on 6/14. That's 1,766 miles in 8.6 hours (204 mph). The Illinois login comes from 165.254.183.26, a shared company address used by 274 accounts. **Investigate.** A company network login 8.6 hours after a California home login means either someone else is at the office using these credentials, or she's connecting remotely in a way that makes her appear to be at the office. Check with the employee and IT which it is.
 3. **DGrose49, LogEntry 6248846 → 6249170:** 11/15 at 23:50 to 11/16 at 07:57, 492 miles in 8.1 hours (60.6 mph), only just over the threshold, both labeled Kansas. **Explainable.** The second point is exactly 38, −97, a default placeholder point in central Kansas that location lookups use when they only know the country (20,814 logins in the log sit on it). The distance is a location-data artifact, not travel.
+   
+- Do you agree? Yes, I do agree with what is picked up because most logins are within the distance range which would make sense from someone logining into work. The ones that are flagged do not make sense unless an employee was taking an overnight flight. This could be the case if this employee has to fly back and forth for business but this should be looked into more. 
 
-The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
 
 ## Part 7 — What we found on our own
 
