@@ -4,13 +4,14 @@ NETID = "bbutle03"
 import csv
 import gzip
 from collections import Counter, defaultdict
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")  # render to file, no display needed
 import matplotlib.pyplot as plt
+import matplotlib.ticker
 
 BASE_DIR = Path(__file__).parent
 DATA_DIR = BASE_DIR / "data"
@@ -406,6 +407,122 @@ def deletion_suspects(logins, missing, min_active_days=60, top=5):
     }
 
 
+HOLIDAY_CSV = BASE_DIR / "holiday_summary.csv"
+
+# Company-closed holidays in 2022.
+HOLIDAYS = [
+    ("Memorial Day", date(2022, 5, 30)),
+    ("Independence Day", date(2022, 7, 4)),
+    ("Labor Day", date(2022, 9, 5)),
+    ("Thanksgiving", date(2022, 11, 24)),
+]
+BASELINE_WEEKS = 4  # same weekday, this many weeks before and after
+
+
+def holiday_summary(logins, out=HOLIDAY_CSV):
+    """Holiday logins vs. what a normal working day would look like.
+
+    Baseline ("expected if open") = average logins on the same weekday in the
+    4 weeks before and the 4 weeks after the holiday. Only dates in the log
+    are used (Thanksgiving has no weeks after it, since the log ends Nov 30)
+    and other holidays are excluded. Average Sunday logins are added as a
+    "closed day" reference. Attempts from outside the United States are
+    split out so an attack on a closed day can't pass as staff activity.
+    Writes holiday_summary.csv and returns its rows.
+    """
+    per_day, success_day, non_us_day = Counter(), Counter(), Counter()
+    users_day = defaultdict(Counter)
+    for r in logins:
+        d = r["Date"].strip()
+        per_day[d] += 1
+        users_day[d][r["UserName"].strip()] += 1
+        if (r.get("LoginSuccess") or "").strip().lower() == "success":
+            success_day[d] += 1
+        if (r.get("Country") or "").strip() != "United States":
+            non_us_day[d] += 1
+
+    holiday_dates = {h.isoformat() for _, h in HOLIDAYS}
+    sundays = [n for d, n in per_day.items() if parse_date(d).weekday() == 6]
+    sunday_avg = round(sum(sundays) / len(sundays), 2)
+
+    rows = []
+    for name, h in HOLIDAYS:
+        key = h.isoformat()
+        window = [(h + timedelta(weeks=k)).isoformat()
+                  for k in range(-BASELINE_WEEKS, BASELINE_WEEKS + 1) if k]
+        used = [d for d in window if d in per_day and d not in holiday_dates]
+        baseline = round(sum(per_day[d] for d in used) / len(used), 2) if used else None
+        actual = per_day.get(key, 0)
+        top_user, top_n = (sorted(users_day[key].items(), key=lambda kv: (-kv[1], kv[0]))[0]
+                           if users_day[key] else (None, 0))
+        rows.append({
+            "Holiday": name,
+            "Date": key,
+            "Weekday": h.strftime("%A"),
+            "ActualLogins": actual,
+            "SuccessfulLogins": success_day.get(key, 0),
+            "FailedLogins": actual - success_day.get(key, 0),
+            "NonUSAttempts": non_us_day.get(key, 0),
+            "USLogins": actual - non_us_day.get(key, 0),
+            "BaselineSameWeekdayAvg": baseline,
+            "BaselineDaysUsed": len(used),
+            "BaselineDates": " ".join(used),
+            "PctOfBaseline": round(actual / baseline * 100, 2) if baseline else None,
+            "USPctOfBaseline": round((actual - non_us_day.get(key, 0)) / baseline * 100, 2) if baseline else None,
+            "SundayAvg": sunday_avg,
+            "TopUser": top_user,
+            "TopUserAttempts": top_n,
+        })
+
+    with open(out, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    return rows
+
+
+def holiday_chart(rows, out=CHART_DIR / "holiday_logins.png"):
+    """One group per holiday: baseline vs. actual, side by side.
+
+    The actual bar is split into US logins and attempts from outside the US,
+    so a foreign attack on a closed day shows as its own color.
+    """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    x = list(range(len(rows)))
+    w = 0.38
+    base = [r["BaselineSameWeekdayAvg"] or 0 for r in rows]
+    us = [r["USLogins"] for r in rows]
+    foreign = [r["NonUSAttempts"] for r in rows]
+
+    fig, ax = plt.subplots(figsize=(9, 5))
+    b1 = ax.bar([i - w / 2 for i in x], base, w, color="#B0B7C3",
+                label=f"Expected: same weekday avg (±{BASELINE_WEEKS} weeks)")
+    b2 = ax.bar([i + w / 2 for i in x], us, w, color="#4C72B0", label="Actual: US logins")
+    b3 = ax.bar([i + w / 2 for i in x], foreign, w, bottom=us, color="#C44E52",
+                label="Actual: attempts from outside the US")
+    ax.bar_label(b1, fmt="{:,.0f}", fontsize=8, padding=2)
+    for i, r in enumerate(rows):
+        ax.text(i + w / 2, r["ActualLogins"], f"{r['ActualLogins']:,}", ha="center",
+                va="bottom", fontsize=8, fontweight="bold")
+        if r["NonUSAttempts"]:
+            ax.text(i + w / 2, r["USLogins"] + 250, f"US: {r['USLogins']:,}", ha="center",
+                    va="bottom", fontsize=8, color="white", fontweight="bold")
+    ax.axhline(rows[0]["SundayAvg"], color="#555", linestyle="--", linewidth=1)
+    ax.text(len(rows) - 0.5, rows[0]["SundayAvg"], f"Avg Sunday: {rows[0]['SundayAvg']:,.0f}",
+            ha="right", va="bottom", fontsize=8, color="#555")
+    ax.set_xticks(x, [f"{r['Holiday']}\n{r['Date']} ({r['Weekday'][:3]})" for r in rows])
+    ax.set_ylabel("Login attempts")
+    ax.set_title("Holiday logins vs. a normal working day")
+    ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8, loc="upper left", bbox_to_anchor=(0, -0.15), ncol=2)
+    fig.tight_layout()
+    fig.savefig(out, dpi=150, metadata={"Software": None})
+    plt.close(fig)
+    return out
+
+
 def md_table(rows, columns):
     """Render a list of dicts as a markdown table; None shows as an empty cell."""
     lines = ["| " + " | ".join(columns) + " |", "|" + "---|" * len(columns)]
@@ -435,6 +552,8 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     missing, gaps = missing_log_entries(logins)
     suspects = deletion_suspects(logins, missing)
     gap_sizes = Counter(b - a + 1 for a, b in gaps)
+    holidays = holiday_summary(logins)
+    hol_chart = holiday_chart(holidays)
     base = Path(out).parent
 
     chart_rel = chart.relative_to(Path(out).parent).as_posix()
@@ -540,6 +659,28 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
                    for sim, u in suspects["hour_similarity_top"]],
                   ["UserName", "Similarity", "Avg attempts / active day", "Hours active"]),
         "",
+        "## Holidays (company closed)",
+        "",
+        f"Expected = average logins on the same weekday in the {BASELINE_WEEKS} weeks before and "
+        f"after each holiday (a normal working day; other holidays excluded; Thanksgiving uses "
+        f"only the weeks before, since the log ends 2022-11-30). Closed-day reference: average "
+        f"Sunday = {holidays[0]['SundayAvg']:,.2f} logins. Full detail in `holiday_summary.csv`.",
+        "",
+        *md_table([{**r,
+                    "ActualLogins": f"{r['ActualLogins']:,}",
+                    "NonUSAttempts": f"{r['NonUSAttempts']:,}",
+                    "FailedLogins": f"{r['FailedLogins']:,}",
+                    "BaselineSameWeekdayAvg": f"{r['BaselineSameWeekdayAvg']:,.2f}",
+                    "PctOfBaseline": f"{r['PctOfBaseline']:.2f}%",
+                    "USPctOfBaseline": f"{r['USPctOfBaseline']:.2f}%",
+                    "TopUser": f"{r['TopUser']} ({r['TopUserAttempts']:,})"}
+                   for r in holidays],
+                  ["Holiday", "Date", "Weekday", "ActualLogins", "SuccessfulLogins", "FailedLogins",
+                   "NonUSAttempts", "BaselineSameWeekdayAvg", "BaselineDaysUsed", "PctOfBaseline",
+                   "USPctOfBaseline", "TopUser"]),
+        "",
+        f"![Holiday logins vs. a normal working day]({hol_chart.relative_to(base).as_posix()})",
+        "",
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")
     return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,
@@ -548,7 +689,8 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
             "stale_active_employees": len(stale), "non_employee_attempts": orphan["total"],
             "missing_log_entries": len(missing), "gaps": len(gaps),
             "absent_on_all_gap_dates": suspects["absent_all_gap_dates"],
-            "closest_hour_match": suspects["hour_similarity_top"][:3]}
+            "closest_hour_match": suspects["hour_similarity_top"][:3],
+            "holidays": {r["Holiday"]: (r["ActualLogins"], r["BaselineSameWeekdayAvg"]) for r in holidays}}
 
 
 if __name__ == "__main__":

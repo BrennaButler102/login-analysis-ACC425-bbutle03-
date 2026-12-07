@@ -4756,3 +4756,16 @@ Closest match between the deleted records' hour pattern and each user's own (cos
 | CTaggerty60 | 0.994 | 33.58 | 11–23 |
 | LFitzsimmons94 | 0.993 | 15.62 | 11–23 |
 | HJosephson14 | 0.993 | 43.35 | 11–23 |
+
+## Holidays (company closed)
+
+Expected = average logins on the same weekday in the 4 weeks before and after each holiday (a normal working day; other holidays excluded; Thanksgiving uses only the weeks before, since the log ends 2022-11-30). Closed-day reference: average Sunday = 717.23 logins. Full detail in `holiday_summary.csv`.
+
+| Holiday | Date | Weekday | ActualLogins | SuccessfulLogins | FailedLogins | NonUSAttempts | BaselineSameWeekdayAvg | BaselineDaysUsed | PctOfBaseline | USPctOfBaseline | TopUser |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Memorial Day | 2022-05-30 | Monday | 164 | 134 | 30 | 0 | 8,221.88 | 8 | 1.99% | 1.99% | JMace47 (6) |
+| Independence Day | 2022-07-04 | Monday | 8,533 | 75 | 8,458 | 8,444 | 8,218.38 | 8 | 103.83% | 1.08% | EJeanneau51 (8,445) |
+| Labor Day | 2022-09-05 | Monday | 169 | 139 | 30 | 0 | 7,943.00 | 8 | 2.13% | 2.13% | SBenito53 (5) |
+| Thanksgiving | 2022-11-24 | Thursday | 180 | 139 | 41 | 0 | 8,453.00 | 4 | 2.13% | 2.13% | CBelvin7 (5) |
+
+![Holiday logins vs. a normal working day](charts/holiday_logins.png)
