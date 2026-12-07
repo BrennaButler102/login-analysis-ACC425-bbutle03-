@@ -31,12 +31,15 @@ DSketch54 is the only one of 472 users with zero recorded activity on all 13 dat
 ## Part 5 — Holidays
 
 Your baseline/expectation and what the bot found:
-
-[What did you expect, and what did the bot compute?]
+I would expect there to be fewer logins on these holidays because people are taking the day off and not working or because the office is closed. The bot computed a chart that had a lot of logins on July 4th but they were not from the US. This is concerning and shows that hackers may be targeting this holiday because they know people are not at work. The other holidays had far fewer logins than they would on a normal day which is to be expected. 
 
 The agent's take:
-- Agent's answer: [paste it]
-- Do you agree? [yes/no, and why or why not]
+- Agent's answer: Memorial Day: Matches expectation: 164 logins, 1.99% of a normal Monday and below the average Sunday (717).
+Independence Day: Does not match: 8,533 attempts (103.83% of a normal Monday). 8,444 came from outside the US, mostly North Korea, from 100 IPs between 04:11:00 and 06:31:43; 8,444 failed and 0 succeeded. EJeanneau51 accounts for 8,445 attempts (99.0% of the day). Excluding non-US attempts the day had 89 logins (1.08% of normal), in line with a closed day. Pattern fits an automated password-guessing attack on a day nobody was watching.
+Investigate: (1) Confirm no attempt succeeded: check authentication/VPN server logs and any lockouts or password resets for EJeanneau51 that day. (2) Why account lockout and alerting did not stop 8,444 failures. (3) Why EJeanneau51 was targeted (leaked credentials, phishing, privileged access). (4) Whether the same IPs or country tried other accounts elsewhere in the log.
+Labor Day: Matches expectation: 169 logins, 2.13% of a normal Monday and below the average Sunday (717).
+Thanksgiving: Matches expectation: 180 logins, 2.13% of a normal Thursday and below the average Sunday (717).
+- Do you agree? Yes I do agree with it because it states that July 4th is abnormal and doesn't match the other holidays. The other holidays had only a hundreded to two hundred logins which is about 2% of a normal day but July 4th had over 104% of a normal Monday. Most of the attempts were from one account not inside the US and it was faster than what a normal person can type so it seems to be a hacker. 
 
 ## Part 6 — Travel distance
 
