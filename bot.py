@@ -442,6 +442,10 @@ def holiday_summary(logins, out=HOLIDAY_CSV):
             non_us_day[d] += 1
 
     holiday_dates = {h.isoformat() for _, h in HOLIDAYS}
+    on_holiday = defaultdict(list)
+    for r in logins:
+        if r["Date"].strip() in holiday_dates:
+            on_holiday[r["Date"].strip()].append(r)
     sundays = [n for d, n in per_day.items() if parse_date(d).weekday() == 6]
     sunday_avg = round(sum(sundays) / len(sundays), 2)
 
@@ -473,12 +477,72 @@ def holiday_summary(logins, out=HOLIDAY_CSV):
             "TopUser": top_user,
             "TopUserAttempts": top_n,
         })
+        rows[-1].update(holiday_followup(rows[-1], on_holiday[key]))
 
     with open(out, "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
     return rows
+
+
+def holiday_followup(row, day_rows):
+    """Follow-up columns: does the holiday match expectation, and if not, why.
+
+    MatchesExpectation = "Yes" when the holiday had fewer logins than an
+    average Sunday (a normal closed day), otherwise "No". The remaining
+    columns describe the attempts from outside the US and the busiest user,
+    and Finding / Investigate are written from those numbers, so they change
+    whenever the data does.
+    """
+    is_ok = row["ActualLogins"] < row["SundayAvg"]
+    is_fail = lambda r: (r.get("LoginSuccess") or "").strip().lower() == "failure"
+    foreign = [r for r in day_rows if (r.get("Country") or "").strip() != "United States"]
+    top = [r for r in day_rows if r["UserName"].strip() == row["TopUser"]]
+    top_foreign = [r for r in top if (r.get("Country") or "").strip() != "United States"]
+    top_success = [r for r in top if not is_fail(r)]
+    countries = Counter((r.get("Country") or "").strip() or "(missing)" for r in foreign)
+    top_country = sorted(countries.items(), key=lambda kv: (-kv[1], kv[0]))[0][0] if countries else None
+    times = sorted(r["LoginTime"].strip() for r in foreign)
+    foreign_success = sum(1 for r in foreign if not is_fail(r))
+
+    out = {
+        "MatchesExpectation": "Yes" if is_ok else "No",
+        "NonUSTopCountry": top_country,
+        "NonUSFailures": sum(1 for r in foreign if is_fail(r)),
+        "NonUSSuccesses": foreign_success,
+        "NonUSDistinctIPs": len({r["IPAddress"].strip() for r in foreign}),
+        "NonUSFirstTime": times[0] if times else None,
+        "NonUSLastTime": times[-1] if times else None,
+        "TopUserNonUSAttempts": len(top_foreign),
+        "TopUserSuccessfulLogins": len(top_success),
+        "TopUserSuccessTimes": " ".join(sorted(r["LoginTime"].strip() for r in top_success)) or None,
+        "TopUserSuccessCountries": " ".join(sorted({r["Country"].strip() for r in top_success})) or None,
+    }
+    if is_ok:
+        out["Finding"] = (f"Matches expectation: {row['ActualLogins']:,} logins, "
+                          f"{row['PctOfBaseline']:.2f}% of a normal {row['Weekday']} and below the "
+                          f"average Sunday ({row['SundayAvg']:,.0f}).")
+        out["Investigate"] = None
+    else:
+        share = len(top) / row["ActualLogins"] * 100
+        out["Finding"] = (
+            f"Does not match: {row['ActualLogins']:,} attempts ({row['PctOfBaseline']:.2f}% of a normal "
+            f"{row['Weekday']}). {row['NonUSAttempts']:,} came from outside the US, mostly {top_country}, "
+            f"from {out['NonUSDistinctIPs']:,} IPs between {out['NonUSFirstTime']} and {out['NonUSLastTime']}; "
+            f"{out['NonUSFailures']:,} failed and {foreign_success:,} succeeded. {row['TopUser']} accounts for "
+            f"{len(top):,} attempts ({share:.1f}% of the day). Excluding non-US attempts the day had "
+            f"{row['USLogins']:,} logins ({row['USPctOfBaseline']:.2f}% of normal), in line with a closed day. "
+            "Pattern fits an automated password-guessing attack on a day nobody was watching."
+        )
+        out["Investigate"] = (
+            f"(1) Confirm no attempt succeeded: check authentication/VPN server logs and any lockouts or "
+            f"password resets for {row['TopUser']} that day. (2) Why account lockout and alerting did not "
+            f"stop {out['NonUSFailures']:,} failures. (3) Why {row['TopUser']} was targeted (leaked "
+            f"credentials, phishing, privileged access). (4) Whether the same IPs or country tried other "
+            "accounts elsewhere in the log."
+        )
+    return out
 
 
 def holiday_chart(rows, out=CHART_DIR / "holiday_logins.png"):
@@ -680,6 +744,12 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
                    "USPctOfBaseline", "TopUser"]),
         "",
         f"![Holiday logins vs. a normal working day]({hol_chart.relative_to(base).as_posix()})",
+        "",
+        "Which holiday doesn't match (fewer logins than an average Sunday = matches):",
+        "",
+        *[line for r in holidays for line in
+          ([f"- **{r['Holiday']}**: {r['Finding']}"]
+           + ([f"  - Investigate: {r['Investigate']}"] if r["Investigate"] else []))],
         "",
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")

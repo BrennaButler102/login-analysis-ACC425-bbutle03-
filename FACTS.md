@@ -4769,3 +4769,11 @@ Expected = average logins on the same weekday in the 4 weeks before and after ea
 | Thanksgiving | 2022-11-24 | Thursday | 180 | 139 | 41 | 0 | 8,453.00 | 4 | 2.13% | 2.13% | CBelvin7 (5) |
 
 ![Holiday logins vs. a normal working day](charts/holiday_logins.png)
+
+Which holiday doesn't match (fewer logins than an average Sunday = matches):
+
+- **Memorial Day**: Matches expectation: 164 logins, 1.99% of a normal Monday and below the average Sunday (717).
+- **Independence Day**: Does not match: 8,533 attempts (103.83% of a normal Monday). 8,444 came from outside the US, mostly North Korea, from 100 IPs between 04:11:00 and 06:31:43; 8,444 failed and 0 succeeded. EJeanneau51 accounts for 8,445 attempts (99.0% of the day). Excluding non-US attempts the day had 89 logins (1.08% of normal), in line with a closed day. Pattern fits an automated password-guessing attack on a day nobody was watching.
+  - Investigate: (1) Confirm no attempt succeeded: check authentication/VPN server logs and any lockouts or password resets for EJeanneau51 that day. (2) Why account lockout and alerting did not stop 8,444 failures. (3) Why EJeanneau51 was targeted (leaked credentials, phishing, privileged access). (4) Whether the same IPs or country tried other accounts elsewhere in the log.
+- **Labor Day**: Matches expectation: 169 logins, 2.13% of a normal Monday and below the average Sunday (717).
+- **Thanksgiving**: Matches expectation: 180 logins, 2.13% of a normal Thursday and below the average Sunday (717).
