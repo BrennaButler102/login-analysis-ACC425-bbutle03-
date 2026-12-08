@@ -562,6 +562,122 @@ def distance_chart(pairs, flags, out=CHART_DIR / "distance_flags.png"):
     return out
 
 
+SPIKE_MULTIPLE = 5     # a day is a spike at >= 5x the user's own median day
+SPIKE_MIN_ATTEMPTS = 50
+KNOWN_ATTACK_ACCOUNTS = {"admin", "ejeanneau51"}  # already explained in Parts 3 and 5
+
+
+def own_baseline_checks(logins):
+    """Part 7: compare each person to their own normal behavior.
+
+    The two accounts already explained (Admin, EJeanneau51) are left out so
+    they don't hide anything else. Main check (volume): for every user-day,
+    attempts / that user's median attempts per active day. A day is a spike
+    when it is >= SPIKE_MULTIPLE x the median AND >= SPIKE_MIN_ATTEMPTS. Each
+    spike is then tested for attack signs: new IP addresses, unusual hours,
+    or a failure share well above normal. Also reports three quick checks:
+    logins before 05:00, non-US attempts, and the longest failure streak
+    ending in a success.
+    """
+    rows = [r for r in logins if norm_user(r["UserName"]) not in KNOWN_ATTACK_ACCOUNTS]
+    is_fail = lambda r: (r.get("LoginSuccess") or "").strip().lower() == "failure"
+    per_day, day_rows, user_ips, user_hours = defaultdict(Counter), defaultdict(list), defaultdict(set), defaultdict(list)
+    for r in rows:
+        u, d = r["UserName"].strip(), r["Date"].strip()
+        per_day[u][d] += 1
+        day_rows[(u, d)].append(r)
+        user_hours[u].append(int(r["LoginTime"][:2]))
+
+    days, spikes = [], []
+    for u in sorted(per_day):
+        counts = per_day[u]
+        med = sorted(counts.values())[len(counts) // 2] if len(counts) % 2 else \
+            sum(sorted(counts.values())[len(counts) // 2 - 1: len(counts) // 2 + 1]) / 2
+        hrs = sorted(user_hours[u])
+        lo, hi = hrs[int(0.005 * len(hrs))], hrs[int(0.995 * len(hrs)) - 1]
+        for d in sorted(counts):
+            n = counts[d]
+            days.append((u, d, med, n))
+            if n >= SPIKE_MULTIPLE * med and n >= SPIKE_MIN_ATTEMPTS:
+                today = day_rows[(u, d)]
+                other_ips = {r["IPAddress"].strip() for dd in counts if dd != d for r in day_rows[(u, dd)]}
+                spikes.append({
+                    "UserName": u, "Date": d, "Attempts": n, "UsualMedian": round(float(med), 1),
+                    "Multiple": round(n / med, 1),
+                    "FailShare": round(sum(map(is_fail, today)) / n * 100, 1),
+                    "NewIPs": len({r["IPAddress"].strip() for r in today} - other_ips),
+                    "OutsideUsualHours": sum(1 for r in today if not lo <= int(r["LoginTime"][:2]) <= hi),
+                })
+
+    overall_fail = round(sum(map(is_fail, rows)) / len(rows) * 100, 1)
+    spike_fail = round(sum(s["FailShare"] * s["Attempts"] for s in spikes) /
+                       sum(s["Attempts"] for s in spikes), 1) if spikes else None
+
+    by_user = defaultdict(list)
+    for r in rows:
+        by_user[r["UserName"].strip()].append(r)
+    longest = (0, None, None)
+    for u in sorted(by_user):
+        run = 0
+        for r in sorted(by_user[u], key=lambda r: int(r["LogEntry"])):
+            if is_fail(r):
+                run += 1
+            else:
+                if run > longest[0]:
+                    longest = (run, u, r["Date"].strip())
+                run = 0
+
+    return {
+        "days": days,
+        "spikes": sorted(spikes, key=lambda s: (-s["Multiple"], s["UserName"], s["Date"])),
+        "user_days": len(days),
+        "spike_users": len({s["UserName"] for s in spikes}),
+        "spikes_with_new_ip": sum(1 for s in spikes if s["NewIPs"]),
+        "spikes_outside_hours": sum(1 for s in spikes if s["OutsideUsualHours"]),
+        "spike_fail_share": spike_fail,
+        "overall_fail_share": overall_fail,
+        "before_5am": sum(1 for r in rows if int(r["LoginTime"][:2]) < 5),
+        "non_us": sum(1 for r in rows if (r.get("Country") or "").strip() != "United States"),
+        "longest_fail_streak": longest,
+    }
+
+
+def own_baseline_chart(result, out=CHART_DIR / "own_baseline_volume.png"):
+    """Each user-day's attempts vs. that user's own median day.
+
+    Gray = ordinary days, the cloud along the diagonal is "normal". Orange =
+    spike days (>= 5x own median and >= 50 attempts). Dashed lines mark 1x
+    and 5x the user's median, so a reader can see what spikes are measured
+    against and that they sit at the edge of a continuous cloud rather than
+    forming a separate cluster.
+    """
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    spike_keys = {(s["UserName"], s["Date"]) for s in result["spikes"]}
+    normal = [(m, n) for u, d, m, n in result["days"] if (u, d) not in spike_keys]
+    spk = [(s["UsualMedian"], s["Attempts"]) for s in result["spikes"]]
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    ax.scatter([p[0] for p in normal], [p[1] for p in normal], s=4, color="#B0B7C3", alpha=0.35,
+               linewidths=0, label=f"Ordinary user-days ({len(normal):,})")
+    ax.scatter([p[0] for p in spk], [p[1] for p in spk], s=16, color="#DD8452", edgecolors="black",
+               linewidths=0.3, label=f"Spike days: \u2265{SPIKE_MULTIPLE}\u00d7 own median and \u2265{SPIKE_MIN_ATTEMPTS} "
+               f"attempts ({len(spk):,})", zorder=3)
+    top = max([p[0] for p in normal + spk] + [1])
+    xs = [0.5, top * 1.05]
+    ax.plot(xs, xs, "-", color="#333", linewidth=0.8, label="1\u00d7 own median (a typical day)")
+    ax.plot(xs, [x * SPIKE_MULTIPLE for x in xs], "--", color="#333", linewidth=1,
+            label=f"{SPIKE_MULTIPLE}\u00d7 own median")
+    ax.set_xlabel("User's own median attempts per active day")
+    ax.set_ylabel("Attempts on that day")
+    ax.set_title("Daily login volume compared with each person's own normal")
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=8, loc="upper left")
+    fig.tight_layout()
+    fig.savefig(out, dpi=150, metadata={"Software": None})
+    plt.close(fig)
+    return out
+
+
 HOLIDAY_CSV = BASE_DIR / "holiday_summary.csv"
 
 # Company-closed holidays in 2022.
@@ -775,6 +891,8 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     hol_chart = holiday_chart(holidays)
     dist_flags, dist_pairs, dist = distance_flags(logins, employees)
     dist_chart = distance_chart(dist_pairs, dist_flags)
+    own = own_baseline_checks(logins)
+    own_chart = own_baseline_chart(own)
     base = Path(out).parent
 
     chart_rel = chart.relative_to(Path(out).parent).as_posix()
@@ -934,6 +1052,30 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         "",
         f"![Distance vs. time between consecutive U.S. logins]({dist_chart.relative_to(base).as_posix()})",
         "",
+        "## Part 7: each person compared with their own normal",
+        "",
+        "Admin and EJeanneau51 are left out (already explained as attacks in Parts 3 and 5). "
+        f"Spike day = at least {SPIKE_MULTIPLE}\u00d7 the user's own median attempts per active day "
+        f"and at least {SPIKE_MIN_ATTEMPTS} attempts. Each spike is checked for attack signs: IP "
+        "addresses the user never used on any other day, logins outside the user's usual hours "
+        "(their 0.5th–99.5th percentile hour), and a failure share well above normal.",
+        "",
+        f"- User-days compared: {own['user_days']:,}",
+        f"- Spike days: {len(own['spikes']):,} across {own['spike_users']:,} users",
+        f"- Spike days with a never-before-seen IP: {own['spikes_with_new_ip']:,}",
+        f"- Spike days with any login outside the user's usual hours: {own['spikes_outside_hours']:,}",
+        f"- Failure share on spike days: {own['spike_fail_share']}% vs. {own['overall_fail_share']}% on all days",
+        f"- Other checks: logins before 05:00: {own['before_5am']:,}; non-U.S. attempts: {own['non_us']:,}; "
+        f"longest failure streak ending in a success: {own['longest_fail_streak'][0]} "
+        f"({own['longest_fail_streak'][1]}, {own['longest_fail_streak'][2]})",
+        "",
+        "Top 10 spike days (highest multiple of the user's own median):",
+        "",
+        *md_table(own["spikes"][:10], ["UserName", "Date", "Attempts", "UsualMedian", "Multiple",
+                                       "FailShare", "NewIPs", "OutsideUsualHours"]),
+        "",
+        f"![Daily login volume vs. each person's own normal]({own_chart.relative_to(base).as_posix()})",
+        "",
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")
     return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,
@@ -945,7 +1087,9 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
             "closest_hour_match": suspects["hour_similarity_top"][:3],
             "holidays": {r["Holiday"]: (r["ActualLogins"], r["BaselineSameWeekdayAvg"]) for r in holidays},
             "distance_flagged": dist["flagged"], "distance_flagged_same_day": dist["flagged_same_day"],
-            "distance_flagged_by_user": dist["flagged_by_user"]}
+            "distance_flagged_by_user": dist["flagged_by_user"],
+            "own_baseline": {k: v for k, v in own.items() if k not in ("days", "spikes")}
+            | {"spike_days": len(own["spikes"])}}
 
 
 if __name__ == "__main__":

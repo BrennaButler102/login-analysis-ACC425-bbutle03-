@@ -63,4 +63,22 @@ The agent's take:
 
 ## Part 7 — What we found on our own
 
-[What did you look for? What (if anything) did you find? Do you think it's worth escalating? What's one additional check that would help you decide?]
+**What I looked for:** I compared every person with their *own* normal behavior, leaving out the two accounts already explained as attacks (Admin in Part 3, EJeanneau51 in Part 5). I checked four things:
+- **Volume (main check):** days with at least 5× the person's own median attempts and at least 50 attempts.
+- **Timing:** logins at odd hours, overall and against each person's own usual hours.
+- **Location:** any non-US logins beyond the known attacks.
+- **Failures vs. successes:** long runs of failures that end in a success, which could be a guessed password.
+
+**What I found:** nothing new that I'd call suspicious. 346 days, across 106 people, are volume spikes, up to 11.5× someone's normal day and up to 295 attempts. But none of them shows attack signs:
+- **IP addresses:** 0 spike days involve an IP address the person never used on any other day.
+- **Failures:** the failure share on spike days is 19.3%, exactly the same as on all days.
+- **Pattern:** the spikes sit at the top edge of a continuous spread of ordinary days rather than forming their own cluster (see `charts/own_baseline_volume.png`).
+
+They look like busy work days, not account takeovers. The other checks were also clean:
+- **Timing:** 0 logins before 05:00 outside the known attacks.
+- **Location:** 0 non-US attempts outside the known attacks.
+- **Failure runs:** the longest is 16 failures before a success (ABragger43, 8/24). The attempts were about 20 seconds apart from the person's own IP address, which looks like a person mistyping a password, not a script.
+
+**Worth escalating?** No, not on its own. Nothing here goes beyond what Parts 3–6 already found.
+
+**One additional check:** compare the spike days against application activity, such as files opened or transactions posted. A heavy login day with matching heavy work is explained. A heavy login day with little work behind it would mean someone was repeatedly logging in for another reason, and that would be worth a closer look.

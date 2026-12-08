@@ -4799,3 +4799,31 @@ Flagged pairs by user:
 | DGrose49 | 1 |
 
 ![Distance vs. time between consecutive U.S. logins](charts/distance_flags.png)
+
+## Part 7: each person compared with their own normal
+
+Admin and EJeanneau51 are left out (already explained as attacks in Parts 3 and 5). Spike day = at least 5× the user's own median attempts per active day and at least 50 attempts. Each spike is checked for attack signs: IP addresses the user never used on any other day, logins outside the user's usual hours (their 0.5th–99.5th percentile hour), and a failure share well above normal.
+
+- User-days compared: 65,488
+- Spike days: 346 across 106 users
+- Spike days with a never-before-seen IP: 0
+- Spike days with any login outside the user's usual hours: 53
+- Failure share on spike days: 19.3% vs. 19.3% on all days
+- Other checks: logins before 05:00: 0; non-U.S. attempts: 0; longest failure streak ending in a success: 16 (ABragger43, 2022-08-24)
+
+Top 10 spike days (highest multiple of the user's own median):
+
+| UserName | Date | Attempts | UsualMedian | Multiple | FailShare | NewIPs | OutsideUsualHours |
+|---|---|---|---|---|---|---|---|
+| BGheeorghie50 | 2022-06-21 | 161 | 14.0 | 11.5 | 9.9 | 0 | 3 |
+| CDorie24 | 2022-11-27 | 126 | 11.0 | 11.5 | 30.2 | 0 | 2 |
+| ABruckmann49 | 2022-09-01 | 140 | 13.0 | 10.8 | 27.1 | 0 | 0 |
+| LMartin52 | 2022-10-05 | 112 | 11.0 | 10.2 | 14.3 | 0 | 0 |
+| CStanett70 | 2022-11-21 | 182 | 18.0 | 10.1 | 29.7 | 0 | 0 |
+| MShanklin70 | 2022-05-17 | 126 | 13.0 | 9.7 | 11.1 | 0 | 0 |
+| BStrand12 | 2022-10-14 | 182 | 19.0 | 9.6 | 4.9 | 0 | 0 |
+| TGawkes10 | 2022-06-24 | 154 | 16.0 | 9.6 | 12.3 | 0 | 1 |
+| TSchott64 | 2022-11-22 | 96 | 10.0 | 9.6 | 30.2 | 0 | 0 |
+| BLillywhite9 | 2022-05-06 | 128 | 13.5 | 9.5 | 11.7 | 0 | 1 |
+
+![Daily login volume vs. each person's own normal](charts/own_baseline_volume.png)
