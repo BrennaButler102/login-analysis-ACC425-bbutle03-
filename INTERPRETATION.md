@@ -63,22 +63,22 @@ The agent's take:
 
 ## Part 7 — What we found on our own
 
-**What I looked for:** I compared every person with their *own* normal behavior, leaving out the two accounts already explained as attacks (Admin in Part 3, EJeanneau51 in Part 5). I checked four things:
-- **Volume (main check):** days with at least 5× the person's own median attempts and at least 50 attempts.
-- **Timing:** logins at odd hours, overall and against each person's own usual hours.
-- **Location:** any non-US logins beyond the known attacks.
-- **Failures vs. successes:** long runs of failures that end in a success, which could be a guessed password.
+First I looked at the volume which was the main check. I examined the days with at least five times the person's own median and 50 plus attempts. The chat bot found that there was a 346 spike days across 106 people. It said that the biggest spike is 11.5 times someone's normal day, and the highest count is 295 attempts. Zero of them involve a never before seen IP address. The failure share on spike days is 19.3% which is the same as on all days. 
+**Check:** every person's day against their own median day
+**Escalate:** No, no spike day shows an attack sign as there is no new IP addresses and there no new failure share 
+**Additional Check:** Match spike daya against actual work and see whether they cluster around month-end close
 
-**What I found:** nothing new that I'd call suspicious. 346 days, across 106 people, are volume spikes, up to 11.5× someone's normal day and up to 295 attempts. But none of them shows attack signs:
-- **IP addresses:** 0 spike days involve an IP address the person never used on any other day.
-- **Failures:** the failure share on spike days is 19.3%, exactly the same as on all days.
-- **Pattern:** the spikes sit at the top edge of a continuous spread of ordinary days rather than forming their own cluster (see `charts/own_baseline_volume.png`).
+Second, I looked into the timing and there were zero logins before 5am and only 45 people have even one login well outside of their usual hours, and the most anyone has is five logins. 
+**Check:** attempts and failure rate by hour, weekend versus weekday, and logins more than two hours outside each person's own usual window
+**Escalate:** No, off-hours logins are rare, at most a handful per person. The only odd timing is the North Korea attack which is already in part five. 
+**Additional Check:** Compare login hours with HR schedules and each person's time zone
 
-They look like busy work days, not account takeovers. The other checks were also clean:
-- **Timing:** 0 logins before 05:00 outside the known attacks.
-- **Location:** 0 non-US attempts outside the known attacks.
-- **Failure runs:** the longest is 16 failures before a success (ABragger43, 8/24). The attempts were about 20 seconds apart from the person's own IP address, which looks like a person mistyping a password, not a script.
+Third, I went further into locations and all 9,721 non-US attempts belong to the two known attacks so there is not much more to look into based upon what is covered in part 5 already. This is not worth escalating but one additional check that could help me decide would be 
+**Check:** countries, states, states per person, IP addresses per person, and the most shared IP addresses
+**Escalate:** No, every employee attempt is in the US and the cross-country user is already in part six. 
+**Additional Check:** Get IT's list of office and VPN IP ranges and flag logins from anything outside it, especially the 96 IP addresses used by only one person
 
-**Worth escalating?** No, not on its own. Nothing here goes beyond what Parts 3–6 already found.
-
-**One additional check:** compare the spike days against application activity, such as files opened or transactions posted. A heavy login day with matching heavy work is explained. A heavy login day with little work behind it would mean someone was repeatedly logging in for another reason, and that would be worth a closer look.
+Lastly, I looked into failures and successes and the longest failure run that ended in a success is 16. The attempts were about 20 seconds apart from the person's own IP address, so it looks like someone mistyping a password, not a script. 
+**Check:** each run of failures that ends in a success, measuring its length, its speed, and whether the success came from the same IP address 
+**Escalate:** Yes because there is a control gap. The failure runs look like a mistyped password, not fraud but common policies lock an account after three to ten failures in a row, and five accounts went past ten without being locked. The longest runs are EJeanneau51, Admin, and ABragger43. Lockout doesn't seem to be set or enforced which is what let both attacks kept trying. 
+**Additional Check:** Compare long failure runs with help desk password reset tickets and confirm with IT what the lockout setting is 
