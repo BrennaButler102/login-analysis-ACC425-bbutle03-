@@ -565,6 +565,7 @@ def distance_chart(pairs, flags, out=CHART_DIR / "distance_flags.png"):
 SPIKE_MULTIPLE = 5     # a day is a spike at >= 5x the user's own median day
 SPIKE_MIN_ATTEMPTS = 50
 KNOWN_ATTACK_ACCOUNTS = {"admin", "ejeanneau51"}  # already explained in Parts 3 and 5
+LOCKOUT_REFERENCE = 10  # common account-lockout policies lock after 3-10 failures in a row
 
 
 def own_baseline_checks(logins):
@@ -813,32 +814,63 @@ def own_baseline_detail(logins, own):
         "user_fail_top": sorted(user_fail, key=lambda t: (-t[1], t[0]))[:5],
         "overall_fail": overall_fail,
     }
+    all_by_user = defaultdict(list)
+    for r in logins:
+        all_by_user[r["UserName"].strip()].append(r)
+    max_run = []
+    for u in sorted(all_by_user):
+        run = best = 0
+        for r in sorted(all_by_user[u], key=lambda r: int(r["LogEntry"])):
+            run = run + 1 if is_fail(r) else 0
+            best = max(best, run)
+        max_run.append((u, best))
+    max_run.sort(key=lambda t: (-t[1], t[0]))
+    failures["max_run_all"] = max_run[:3]
+    failures["accounts_over_lockout"] = sum(1 for _, n in max_run if n > LOCKOUT_REFERENCE)
     return {"volume": volume, "timing": timing, "location": location, "failures": failures}
 
 
 def own_baseline_section(own, det, chart_rel):
     """FACTS.md lines for Part 7: check, result and supporting numbers for each area."""
     v, t, loc, f = det["volume"], det["timing"], det["location"], det["failures"]
+    esc = {
+        "Volume": "Yes" if own["spikes_with_new_ip"] or v["high_fail_new_ip"] else "No",
+        "Timing": "Yes" if own["before_5am"] else "No",
+        "Location": "Yes" if loc["employee_non_us"] else "No",
+        "Failures": "Yes, as a control gap" if f["accounts_over_lockout"] else "No",
+    }
+    top_run = f["max_run_all"]
+    extra = {
+        "Volume": "Match spike days against application activity (files opened, transactions posted) "
+                  "and check whether they cluster around month-end close or deadlines.",
+        "Timing": "Compare login hours with HR work schedules and each person's time zone, so a remote "
+                  "employee on the West Coast isn't mistaken for off-hours activity.",
+        "Location": "Get IT's list of company office and VPN IP ranges and flag any login from an IP "
+                    "outside it, especially the " + f"{loc['ips_total'] - loc['shared_ips']:,} IPs used by only one person.",
+        "Failures": "Compare long failure runs with help-desk password-reset tickets, and confirm with IT "
+                    "what the account-lockout setting is and whether it is enforced.",
+    }
     lines = [
         "## Part 7: each person compared with their own normal",
         "",
         "Population: every login attempt except the two accounts already explained as attacks "
         "(Admin in Part 3, EJeanneau51 in Part 5). They appear below only as a contrast.",
         "",
-        "| Area | Check | Result |",
-        "|---|---|---|",
+        "| Area | Check | Result | Escalate? | Additional check |",
+        "|---|---|---|---|---|",
         f"| Volume | Days at ≥{SPIKE_MULTIPLE}× the person's own median and ≥{SPIKE_MIN_ATTEMPTS} "
         f"attempts, tested for new IPs, odd hours, high failure share | {len(own['spikes']):,} spike days, "
         f"{own['spikes_with_new_ip']} with a new IP, failure share {own['spike_fail_share']}% vs. "
-        f"{own['overall_fail_share']}% normal: **busy days, not attacks** |",
+        f"{own['overall_fail_share']}% normal: **busy days, not attacks** | {esc['Volume']} | {extra['Volume']} |",
         f"| Timing | Logins by hour, weekends, and logins >2 h outside each person's own usual hours | "
         f"{own['before_5am']} before 05:00; {t['off_users']} people with any off-hours login "
-        f"({t['off_logins']} logins total): **nothing unusual** |",
+        f"({t['off_logins']} logins total): **nothing unusual** | {esc['Timing']} | {extra['Timing']} |",
         f"| Location | Countries, states and IP addresses used by employees | "
-        f"{loc['employee_non_us']} non-U.S. employee attempts; travel already covered in Part 6: **nothing new** |",
+        f"{loc['employee_non_us']} non-U.S. employee attempts; travel already covered in Part 6: **nothing new** | {esc['Location']} | {extra['Location']} |",
         f"| Failures vs. successes | Failure runs before a success: length, speed, and whether the success "
         f"came from the same IP | longest run {own['longest_fail_streak'][0]}; typical gap {f['median_gap']:.0f} s from "
-        f"the person's own IP: **human mistyping, not guessing** |",
+        f"the person's own IP: **human mistyping, not guessing**; but runs of up to {top_run[0][1]:,} failures "
+        f"were never locked out | {esc['Failures']} | {extra['Failures']} |",
         "",
         "### Volume",
         "",
@@ -859,6 +891,13 @@ def own_baseline_section(own, det, chart_rel):
         f"having an unusually busy day. The {v['spikes_high_fail']} high-failure spike days involve "
         f"{v['high_fail_new_ip']} new IP addresses. "
         "Conclusion: busy work days, not account takeovers.",
+        "",
+        f"**Worth escalating?** {esc['Volume']}. "
+        + ("No spike day shows an attack sign (no new IP address, normal failure share), so there is "
+           "nothing to escalate on its own." if esc["Volume"] == "No" else
+           "At least one spike day involves an IP address the person never used otherwise."),
+        "",
+        f"**Additional check:** {extra['Volume']}",
         "",
         "How each person-day compares with that person's own median:",
         "",
@@ -899,6 +938,13 @@ def own_baseline_section(own, det, chart_rel):
         f"{t['attack_hours']['EJeanneau51 from North Korea'][1]}, before any employee is ever online. "
         "Conclusion: nothing unusual in timing beyond the known attack.",
         "",
+        f"**Worth escalating?** {esc['Timing']}. "
+        + ("Off-hours logins are rare (at most a handful per person) and within normal working "
+           "hours overall. The only truly odd timing is the North Korea attack, already escalated in Part 5."
+           if esc["Timing"] == "No" else "Some employee logins happen before 05:00."),
+        "",
+        f"**Additional check:** {extra['Timing']}",
+        "",
         "Employee attempts by hour:",
         "",
         *md_table([r for r in t["hour_table"] if r["Attempts"] != "0"], ["Hour", "Attempts", "Share", "Failure rate"]),
@@ -922,6 +968,13 @@ def own_baseline_section(own, det, chart_rel):
         f"{loc['ips_total']:,} IP addresses are shared by more than one person, and the most shared are each used "
         f"by {loc['shared_top'][0][1] if loc['shared_top'] else 0} people, which fits company office or VPN "
         "addresses that many staff connect through. Conclusion: nothing new beyond Part 6.",
+        "",
+        f"**Worth escalating?** {esc['Location']}. "
+        + ("Every employee attempt is in the U.S., and the cross-country pattern worth raising "
+           "(MPiddlesden66) is already covered in Part 6." if esc["Location"] == "No" else
+           "Some employee attempts come from outside the U.S."),
+        "",
+        f"**Additional check:** {extra['Location']}",
         "",
         "Attempts by country (whole log):",
         "",
@@ -953,6 +1006,17 @@ def own_baseline_section(own, det, chart_rel):
         f"{f['unresolved']} people's last attempt in the log is a failure. Conclusion: forgotten or "
         "mistyped passwords, not password guessing.",
         "",
+        f"**Worth escalating?** {esc['Failures']}. "
+        + (f"The failure runs themselves look like people mistyping passwords, not fraud. But common "
+           f"lockout policies lock an account after 3\u2013{LOCKOUT_REFERENCE} failures in a row, and "
+           f"{f['accounts_over_lockout']} accounts went past {LOCKOUT_REFERENCE} without being locked. The "
+           "longest runs are " + ", ".join(f"{u} ({n:,} in a row)" for u, n in top_run)
+           + ". That suggests account lockout isn't set or isn't enforced, which is what let the Admin and "
+           "North Korea attacks keep trying. Raise it as a control-design issue."
+           if f["accounts_over_lockout"] else "No account went past a normal lockout threshold."),
+        "",
+        f"**Additional check:** {extra['Failures']}",
+        "",
         "Length of failure runs that end in a success:",
         "",
         *md_table(f["len_table"], ["Failures before a success", "Streaks", "Share"]),
@@ -964,6 +1028,18 @@ def own_baseline_section(own, det, chart_rel):
         "",
         "Highest failure rates (people): "
         + ", ".join(f"{u} ({r}% of {n:,})" for u, r, n in f["user_fail_top"]),
+        "",
+        "### Part 7 overall",
+        "",
+        "**Worth escalating?** "
+        + ("Not as new fraud: volume, timing and location show nothing beyond Parts 3\u20136. "
+           if esc["Volume"] == esc["Timing"] == esc["Location"] == "No" else "Yes, see above. ")
+        + ("One item is worth raising as a control gap: no sign that account lockout is enforced."
+           if f["accounts_over_lockout"] else ""),
+        "",
+        "**Most useful additional check:** confirm with IT the account-lockout setting and the list of "
+        "company office/VPN IP ranges. Those two answers decide whether the failure runs and shared IPs "
+        "are normal operation or a control weakness.",
         "",
     ]
     return lines
