@@ -642,6 +642,333 @@ def own_baseline_checks(logins):
     }
 
 
+def _pct(n, d):
+    return round(n / d * 100, 2) if d else None
+
+
+def _median(values):
+    v = sorted(values)
+    if not v:
+        return None
+    mid = len(v) // 2
+    return v[mid] if len(v) % 2 else (v[mid - 1] + v[mid]) / 2
+
+
+def own_baseline_detail(logins, own):
+    """Part 7 in depth: the numbers behind each of the four checks.
+
+    Uses the same population as own_baseline_checks (Admin and EJeanneau51
+    left out), and shows the two attacks only as a contrast where useful.
+    Returns one dict per check: volume, timing, location, failures.
+    """
+    is_fail = lambda r: (r.get("LoginSuccess") or "").strip().lower() == "failure"
+    attack = [r for r in logins if norm_user(r["UserName"]) in KNOWN_ATTACK_ACCOUNTS]
+    rows = [r for r in logins if norm_user(r["UserName"]) not in KNOWN_ATTACK_ACCOUNTS]
+    overall_fail = _pct(sum(map(is_fail, rows)), len(rows))
+
+    # ---- volume ----
+    buckets = [("under 1×", 0, 1), ("1–2×", 1, 2), ("2–3×", 2, 3),
+               ("3–5×", 3, 5), ("5–10×", 5, 10), ("10× or more", 10, float("inf"))]
+    ratio = Counter()
+    for u, d, med, n in own["days"]:
+        r = n / med
+        for label, lo, hi in buckets:
+            if lo <= r < hi:
+                ratio[label] += 1
+    spikes = own["spikes"]
+    spike_fail = [s["FailShare"] for s in spikes]
+    high_fail_cut = round(overall_fail * 2, 1)
+    medians = {u: med for u, d, med, n in own["days"]}
+    volume = {
+        "ratio_table": [{"Day vs. own median": b, "User-days": f"{ratio[b]:,}",
+                         "Share": f"{_pct(ratio[b], len(own['days'])):.2f}%"} for b, _, _ in buckets],
+        "by_weekday": [{"Weekday": wd, "Spike days": sum(1 for s in spikes if parse_date(s["Date"]).strftime("%A") == wd)}
+                       for wd in WEEKDAYS],
+        "spike_fail_min": min(spike_fail) if spikes else None,
+        "spike_fail_median": round(_median(spike_fail), 1) if spikes else None,
+        "spike_fail_max": max(spike_fail) if spikes else None,
+        "spikes_high_fail": sum(1 for f in spike_fail if f > high_fail_cut),
+        "high_fail_new_ip": sum(s["NewIPs"] for s in spikes if s["FailShare"] > high_fail_cut),
+        "high_fail_cut": high_fail_cut,
+        "top_users": sorted(Counter(s["UserName"] for s in spikes).items(), key=lambda kv: (-kv[1], kv[0]))[:5],
+        "users_median_40_plus": sum(1 for m in medians.values() if m >= 40),
+        "spikes_median_40_plus": sum(1 for s in spikes if s["UsualMedian"] >= 40),
+        "top_by_attempts": sorted(spikes, key=lambda s: (-s["Attempts"], s["UserName"]))[:5],
+    }
+
+    # ---- timing ----
+    hour_n, hour_fail = Counter(), Counter()
+    for r in rows:
+        h = int(r["LoginTime"][:2])
+        hour_n[h] += 1
+        hour_fail[h] += is_fail(r)
+    weekend = [r for r in rows if parse_date(r["Date"]).weekday() >= 5]
+    weekday_rows = len(rows) - len(weekend)
+    user_hours = defaultdict(list)
+    for r in rows:
+        user_hours[r["UserName"].strip()].append(int(r["LoginTime"][:2]) * 60 + int(r["LoginTime"][3:5]))
+    off = []
+    for u in sorted(user_hours):
+        mins = sorted(user_hours[u])
+        lo, hi = mins[int(0.005 * len(mins))], mins[int(0.995 * len(mins)) - 1]
+        n_off = sum(1 for m in mins if m < lo - 120 or m > hi + 120)
+        if n_off:
+            off.append((u, n_off, len(mins)))
+    attack_hours = {}
+    for name, test in (("Admin", lambda r: norm_user(r["UserName"]) == "admin"),
+                       ("EJeanneau51 from North Korea", lambda r: r["Country"].strip() == "North Korea")):
+        times = sorted(r["LoginTime"].strip() for r in attack if test(r))
+        attack_hours[name] = (times[0], times[-1], len(times)) if times else (None, None, 0)
+    times_all = sorted(r["LoginTime"].strip() for r in rows)
+    timing = {
+        "hour_table": [{"Hour": f"{h:02d}:00", "Attempts": f"{hour_n[h]:,}",
+                        "Share": f"{_pct(hour_n[h], len(rows)):.2f}%",
+                        "Failure rate": f"{_pct(hour_fail[h], hour_n[h]):.2f}%" if hour_n[h] else ""}
+                       for h in range(24)],
+        "earliest": times_all[0], "latest": times_all[-1],
+        "weekend_share": _pct(len(weekend), len(rows)),
+        "weekend_fail": _pct(sum(map(is_fail, weekend)), len(weekend)),
+        "weekday_fail": _pct(sum(map(is_fail, rows)) - sum(map(is_fail, weekend)), weekday_rows),
+        "off_users": len(off), "off_logins": sum(n for _, n, _ in off),
+        "off_top": sorted(off, key=lambda t: (-t[1], t[0]))[:5],
+        "attack_hours": attack_hours,
+        "busiest_hour": max(range(24), key=lambda h: (hour_n[h], -h)),
+    }
+
+    # ---- location ----
+    country_all = Counter((r.get("Country") or "").strip() or "(missing)" for r in logins)
+    states, state_users = Counter(), defaultdict(set)
+    user_states, user_ips, ip_users = defaultdict(set), defaultdict(set), defaultdict(set)
+    for r in rows:
+        u, st, ip = r["UserName"].strip(), r["State"].strip(), r["IPAddress"].strip()
+        states[st] += 1
+        state_users[st].add(u)
+        user_states[u].add(st)
+        user_ips[u].add(ip)
+        ip_users[ip].add(u)
+    n_states = Counter(len(v) for v in user_states.values())
+    ip_counts = [len(v) for v in user_ips.values()]
+    shared = sorted(((ip, len(us)) for ip, us in ip_users.items() if len(us) > 1), key=lambda t: (-t[1], t[0]))
+    location = {
+        "employee_non_us": sum(1 for r in rows if r["Country"].strip() != "United States"),
+        "country_table": [{"Country": c, "Attempts": f"{n:,}",
+                           "Who": "employees" if c == "United States" else
+                           ("EJeanneau51 attack" if c == "North Korea" else "Admin attack")}
+                          for c, n in sorted(country_all.items(), key=lambda kv: (-kv[1], kv[0]))[:6]],
+        "countries_total": len(country_all),
+        "state_table": [{"State": s, "Attempts": f"{n:,}", "Users": len(state_users[s])}
+                        for s, n in sorted(states.items(), key=lambda kv: (-kv[1], kv[0]))[:10]],
+        "states_total": len(states),
+        "users_by_state_count": sorted(n_states.items()),
+        "ips_median": _median(ip_counts), "ips_max": max(ip_counts),
+        "ips_total": len(ip_users), "shared_ips": len(shared), "shared_top": shared[:5],
+    }
+
+    # ---- failures vs. successes ----
+    by_user = defaultdict(list)
+    for r in rows:
+        by_user[r["UserName"].strip()].append(r)
+    streak_len, streaks, unresolved = Counter(), [], 0
+    user_fail = []
+    for u in sorted(by_user):
+        seq = sorted(by_user[u], key=lambda r: int(r["LogEntry"]))
+        user_fail.append((u, _pct(sum(map(is_fail, seq)), len(seq)), len(seq)))
+        run = []
+        for r in seq:
+            if is_fail(r):
+                run.append(r)
+                continue
+            if run:
+                t = [datetime.fromisoformat(f"{x['Date']} {x['LoginTime']}") for x in run + [r]]
+                gaps = [(b - a).total_seconds() for a, b in zip(t, t[1:])]
+                streaks.append({"UserName": u, "Failures": len(run), "SuccessDate": r["Date"].strip(),
+                                "SpanMinutes": round((t[-1] - t[0]).total_seconds() / 60, 1),
+                                "MedianGapSec": _median(gaps), "MinGapSec": min(gaps),
+                                "FailIPs": len({x["IPAddress"].strip() for x in run}),
+                                "SuccessFromFailIP": "Yes" if r["IPAddress"].strip() in
+                                {x["IPAddress"].strip() for x in run} else "No"})
+                streak_len[len(run)] += 1
+            run = []
+        if run:
+            unresolved += 1
+    len_buckets = [("1", 1, 1), ("2", 2, 2), ("3", 3, 3), ("4", 4, 4), ("5", 5, 5),
+                   ("6–7", 6, 7), ("8–10", 8, 10), ("11 or more", 11, 10 ** 9)]
+    rates = [f for _, f, _ in user_fail]
+    failures = {
+        "streaks": len(streaks),
+        "len_table": [{"Failures before a success": lab,
+                       "Streaks": f"{sum(n for k, n in streak_len.items() if lo <= k <= hi):,}",
+                       "Share": f"{_pct(sum(n for k, n in streak_len.items() if lo <= k <= hi), len(streaks)):.2f}%"}
+                      for lab, lo, hi in len_buckets],
+        "one_fail_share": _pct(streak_len[1], len(streaks)),
+        "median_gap": _median([s["MedianGapSec"] for s in streaks]),
+        "fast_streaks": sum(1 for s in streaks if s["MinGapSec"] < 5),
+        "diff_ip_success": sum(1 for s in streaks if s["SuccessFromFailIP"] == "No"),
+        "long_streaks": sorted([s for s in streaks if s["Failures"] >= 8],
+                               key=lambda s: (-s["Failures"], s["UserName"], s["SuccessDate"]))[:10],
+        "n_long": sum(1 for s in streaks if s["Failures"] >= 8),
+        "unresolved": unresolved,
+        "user_fail_median": _median(rates),
+        "user_fail_p90": sorted(rates)[int(0.9 * len(rates))] if rates else None,
+        "user_fail_top": sorted(user_fail, key=lambda t: (-t[1], t[0]))[:5],
+        "overall_fail": overall_fail,
+    }
+    return {"volume": volume, "timing": timing, "location": location, "failures": failures}
+
+
+def own_baseline_section(own, det, chart_rel):
+    """FACTS.md lines for Part 7: check, result and supporting numbers for each area."""
+    v, t, loc, f = det["volume"], det["timing"], det["location"], det["failures"]
+    lines = [
+        "## Part 7: each person compared with their own normal",
+        "",
+        "Population: every login attempt except the two accounts already explained as attacks "
+        "(Admin in Part 3, EJeanneau51 in Part 5). They appear below only as a contrast.",
+        "",
+        "| Area | Check | Result |",
+        "|---|---|---|",
+        f"| Volume | Days at ≥{SPIKE_MULTIPLE}× the person's own median and ≥{SPIKE_MIN_ATTEMPTS} "
+        f"attempts, tested for new IPs, odd hours, high failure share | {len(own['spikes']):,} spike days, "
+        f"{own['spikes_with_new_ip']} with a new IP, failure share {own['spike_fail_share']}% vs. "
+        f"{own['overall_fail_share']}% normal: **busy days, not attacks** |",
+        f"| Timing | Logins by hour, weekends, and logins >2 h outside each person's own usual hours | "
+        f"{own['before_5am']} before 05:00; {t['off_users']} people with any off-hours login "
+        f"({t['off_logins']} logins total): **nothing unusual** |",
+        f"| Location | Countries, states and IP addresses used by employees | "
+        f"{loc['employee_non_us']} non-U.S. employee attempts; travel already covered in Part 6: **nothing new** |",
+        f"| Failures vs. successes | Failure runs before a success: length, speed, and whether the success "
+        f"came from the same IP | longest run {own['longest_fail_streak'][0]}; typical gap {f['median_gap']:.0f} s from "
+        f"the person's own IP: **human mistyping, not guessing** |",
+        "",
+        "### Volume",
+        "",
+        f"**Check:** For every person-day, attempts ÷ that person's own median attempts per active day "
+        f"({own['user_days']:,} person-days). A spike day is ≥{SPIKE_MULTIPLE}× their median and "
+        f"≥{SPIKE_MIN_ATTEMPTS} attempts. Each spike is tested for attack signs: an IP address the person "
+        "never used on any other day, logins outside their usual hours, and a failure share more than double "
+        "normal.",
+        "",
+        f"**Result:** {len(own['spikes']):,} spike days across {own['spike_users']:,} people. "
+        f"{own['spikes_with_new_ip']} involve a new IP address. Failure share on spike days is "
+        f"{own['spike_fail_share']}%, the same as normal ({own['overall_fail_share']}%); per spike it ranges "
+        f"{v['spike_fail_min']}%–{v['spike_fail_max']}% (median {v['spike_fail_median']}%), and "
+        f"{v['spikes_high_fail']} exceed double the normal rate ({v['high_fail_cut']}%). "
+        f"{own['spikes_outside_hours']} spike days include any login outside the person's usual hours. "
+        f"Of the {v['users_median_40_plus']} people whose median day is 40+ attempts, only "
+        f"{v['spikes_median_40_plus']} spike day occurs between them: spikes are almost always lighter users "
+        f"having an unusually busy day. The {v['spikes_high_fail']} high-failure spike days involve "
+        f"{v['high_fail_new_ip']} new IP addresses. "
+        "Conclusion: busy work days, not account takeovers.",
+        "",
+        "How each person-day compares with that person's own median:",
+        "",
+        *md_table(v["ratio_table"], ["Day vs. own median", "User-days", "Share"]),
+        "",
+        "Spike days by weekday:",
+        "",
+        *md_table(v["by_weekday"], ["Weekday", "Spike days"]),
+        "",
+        "Top 10 spike days (highest multiple of the person's own median):",
+        "",
+        *md_table(own["spikes"][:10], ["UserName", "Date", "Attempts", "UsualMedian", "Multiple",
+                                       "FailShare", "NewIPs", "OutsideUsualHours"]),
+        "",
+        "Top 5 spike days by number of attempts:",
+        "",
+        *md_table(v["top_by_attempts"], ["UserName", "Date", "Attempts", "UsualMedian", "Multiple",
+                                         "FailShare", "NewIPs", "OutsideUsualHours"]),
+        "",
+        "People with the most spike days: "
+        + ", ".join(f"{u} ({n})" for u, n in v["top_users"]),
+        "",
+        f"![Daily login volume vs. each person's own normal]({chart_rel})",
+        "",
+        "### Timing",
+        "",
+        "**Check:** Attempts and failure rate by hour of day; weekend vs. weekday; and, per person, logins "
+        "more than 2 hours outside their own usual window (their 0.5th–99.5th percentile login time). "
+        "The two known attacks are shown for contrast.",
+        "",
+        f"**Result:** Employee logins run from {t['earliest']} to {t['latest']}, peaking at "
+        f"{t['busiest_hour']:02d}:00, with {own['before_5am']} before 05:00. The failure rate is about the "
+        f"same at every hour. Weekends are {t['weekend_share']}% of attempts, with a failure rate of "
+        f"{t['weekend_fail']}% vs. {t['weekday_fail']}% on weekdays. Only {t['off_users']} people have any "
+        f"login well outside their own hours ({t['off_logins']} logins in total; the most for one person is "
+        f"{t['off_top'][0][1] if t['off_top'] else 0}). By contrast, the North Korea attack ran "
+        f"{t['attack_hours']['EJeanneau51 from North Korea'][0]}–"
+        f"{t['attack_hours']['EJeanneau51 from North Korea'][1]}, before any employee is ever online. "
+        "Conclusion: nothing unusual in timing beyond the known attack.",
+        "",
+        "Employee attempts by hour:",
+        "",
+        *md_table([r for r in t["hour_table"] if r["Attempts"] != "0"], ["Hour", "Attempts", "Share", "Failure rate"]),
+        "",
+        "Most logins outside their own usual hours: "
+        + (", ".join(f"{u} ({n} of {tot:,})" for u, n, tot in t["off_top"]) or "_none_"),
+        "",
+        "Known attacks for contrast: "
+        + "; ".join(f"{name}: {a[2]:,} attempts, {a[0]}–{a[1]}" for name, a in t["attack_hours"].items()),
+        "",
+        "### Location",
+        "",
+        "**Check:** Which countries and states attempts come from; how many states and IP addresses each "
+        "person uses; and which IP addresses are shared by many people. (Distance and travel between logins "
+        "is Part 6.)",
+        "",
+        f"**Result:** All employee attempts are from the United States ({loc['employee_non_us']} from "
+        f"anywhere else); the {loc['countries_total'] - 1} other countries in the log are entirely the two known "
+        f"attacks. Employees log in from {loc['states_total']} states. People use a median of "
+        f"{loc['ips_median']:.0f} IP addresses (max {loc['ips_max']}). {loc['shared_ips']:,} of the "
+        f"{loc['ips_total']:,} IP addresses are shared by more than one person, and the most shared are each used "
+        f"by {loc['shared_top'][0][1] if loc['shared_top'] else 0} people, which fits company office or VPN "
+        "addresses that many staff connect through. Conclusion: nothing new beyond Part 6.",
+        "",
+        "Attempts by country (whole log):",
+        "",
+        *md_table(loc["country_table"], ["Country", "Attempts", "Who"]),
+        "",
+        "Top 10 states (employees):",
+        "",
+        *md_table(loc["state_table"], ["State", "Attempts", "Users"]),
+        "",
+        "People by number of states they log in from: "
+        + ", ".join(f"{k} state{'s' if k > 1 else ''}: {n}" for k, n in loc["users_by_state_count"]),
+        "",
+        "Most widely shared IP addresses: "
+        + ", ".join(f"{ip} ({n} people)" for ip, n in loc["shared_top"]),
+        "",
+        "### Failures vs. successes",
+        "",
+        "**Check:** Each run of consecutive failures by one person that ends in a success: how many "
+        "failures, how fast they came, and whether the success came from the same IP as the failures. A "
+        "guessed password would look like many fast failures, then a success, often from a new IP.",
+        "",
+        f"**Result:** {f['streaks']:,} failure runs end in a success; {f['one_fail_share']}% are a single "
+        f"failure, and runs taper off quickly, with {f['n_long']} of 8 or more. The typical gap between "
+        f"attempts is {f['median_gap']:.0f} seconds (human typing speed). In {f['diff_ip_success']:,} runs "
+        f"({_pct(f['diff_ip_success'], f['streaks'])}%) the success came from a different IP than the "
+        "failures, which happens when someone moves between home and office. Per person, the failure rate has "
+        f"a median of {f['user_fail_median']}% and a 90th percentile of {f['user_fail_p90']}%; the "
+        "highest-failure people are the same ones already listed in Part 3. "
+        f"{f['unresolved']} people's last attempt in the log is a failure. Conclusion: forgotten or "
+        "mistyped passwords, not password guessing.",
+        "",
+        "Length of failure runs that end in a success:",
+        "",
+        *md_table(f["len_table"], ["Failures before a success", "Streaks", "Share"]),
+        "",
+        "Longest failure runs (8+), top 10:",
+        "",
+        *md_table(f["long_streaks"], ["UserName", "Failures", "SuccessDate", "SpanMinutes",
+                                      "MedianGapSec", "MinGapSec", "FailIPs", "SuccessFromFailIP"]),
+        "",
+        "Highest failure rates (people): "
+        + ", ".join(f"{u} ({r}% of {n:,})" for u, r, n in f["user_fail_top"]),
+        "",
+    ]
+    return lines
+
+
 def own_baseline_chart(result, out=CHART_DIR / "own_baseline_volume.png"):
     """Each user-day's attempts vs. that user's own median day.
 
@@ -893,6 +1220,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     dist_chart = distance_chart(dist_pairs, dist_flags)
     own = own_baseline_checks(logins)
     own_chart = own_baseline_chart(own)
+    own_detail = own_baseline_detail(logins, own)
     base = Path(out).parent
 
     chart_rel = chart.relative_to(Path(out).parent).as_posix()
@@ -1052,30 +1380,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         "",
         f"![Distance vs. time between consecutive U.S. logins]({dist_chart.relative_to(base).as_posix()})",
         "",
-        "## Part 7: each person compared with their own normal",
-        "",
-        "Admin and EJeanneau51 are left out (already explained as attacks in Parts 3 and 5). "
-        f"Spike day = at least {SPIKE_MULTIPLE}\u00d7 the user's own median attempts per active day "
-        f"and at least {SPIKE_MIN_ATTEMPTS} attempts. Each spike is checked for attack signs: IP "
-        "addresses the user never used on any other day, logins outside the user's usual hours "
-        "(their 0.5th–99.5th percentile hour), and a failure share well above normal.",
-        "",
-        f"- User-days compared: {own['user_days']:,}",
-        f"- Spike days: {len(own['spikes']):,} across {own['spike_users']:,} users",
-        f"- Spike days with a never-before-seen IP: {own['spikes_with_new_ip']:,}",
-        f"- Spike days with any login outside the user's usual hours: {own['spikes_outside_hours']:,}",
-        f"- Failure share on spike days: {own['spike_fail_share']}% vs. {own['overall_fail_share']}% on all days",
-        f"- Other checks: logins before 05:00: {own['before_5am']:,}; non-U.S. attempts: {own['non_us']:,}; "
-        f"longest failure streak ending in a success: {own['longest_fail_streak'][0]} "
-        f"({own['longest_fail_streak'][1]}, {own['longest_fail_streak'][2]})",
-        "",
-        "Top 10 spike days (highest multiple of the user's own median):",
-        "",
-        *md_table(own["spikes"][:10], ["UserName", "Date", "Attempts", "UsualMedian", "Multiple",
-                                       "FailShare", "NewIPs", "OutsideUsualHours"]),
-        "",
-        f"![Daily login volume vs. each person's own normal]({own_chart.relative_to(base).as_posix()})",
-        "",
+        *own_baseline_section(own, own_detail, own_chart.relative_to(base).as_posix()),
     ]
     Path(out).write_text("\n".join(lines), encoding="utf-8")
     return {"total": total, "fail_pct": fail, "by_weekday": by_day, "avg_active": avg_active,

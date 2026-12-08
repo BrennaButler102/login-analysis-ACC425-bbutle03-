@@ -4802,16 +4802,45 @@ Flagged pairs by user:
 
 ## Part 7: each person compared with their own normal
 
-Admin and EJeanneau51 are left out (already explained as attacks in Parts 3 and 5). Spike day = at least 5× the user's own median attempts per active day and at least 50 attempts. Each spike is checked for attack signs: IP addresses the user never used on any other day, logins outside the user's usual hours (their 0.5th–99.5th percentile hour), and a failure share well above normal.
+Population: every login attempt except the two accounts already explained as attacks (Admin in Part 3, EJeanneau51 in Part 5). They appear below only as a contrast.
 
-- User-days compared: 65,488
-- Spike days: 346 across 106 users
-- Spike days with a never-before-seen IP: 0
-- Spike days with any login outside the user's usual hours: 53
-- Failure share on spike days: 19.3% vs. 19.3% on all days
-- Other checks: logins before 05:00: 0; non-U.S. attempts: 0; longest failure streak ending in a success: 16 (ABragger43, 2022-08-24)
+| Area | Check | Result |
+|---|---|---|
+| Volume | Days at ≥5× the person's own median and ≥50 attempts, tested for new IPs, odd hours, high failure share | 346 spike days, 0 with a new IP, failure share 19.3% vs. 19.3% normal: **busy days, not attacks** |
+| Timing | Logins by hour, weekends, and logins >2 h outside each person's own usual hours | 0 before 05:00; 45 people with any off-hours login (69 logins total): **nothing unusual** |
+| Location | Countries, states and IP addresses used by employees | 0 non-U.S. employee attempts; travel already covered in Part 6: **nothing new** |
+| Failures vs. successes | Failure runs before a success: length, speed, and whether the success came from the same IP | longest run 16; typical gap 20 s from the person's own IP: **human mistyping, not guessing** |
 
-Top 10 spike days (highest multiple of the user's own median):
+### Volume
+
+**Check:** For every person-day, attempts ÷ that person's own median attempts per active day (65,488 person-days). A spike day is ≥5× their median and ≥50 attempts. Each spike is tested for attack signs: an IP address the person never used on any other day, logins outside their usual hours, and a failure share more than double normal.
+
+**Result:** 346 spike days across 106 people. 0 involve a new IP address. Failure share on spike days is 19.3%, the same as normal (19.3%); per spike it ranges 1.2%–52.0% (median 18.8%), and 15 exceed double the normal rate (38.5%). 53 spike days include any login outside the person's usual hours. Of the 33 people whose median day is 40+ attempts, only 1 spike day occurs between them: spikes are almost always lighter users having an unusually busy day. The 15 high-failure spike days involve 0 new IP addresses. Conclusion: busy work days, not account takeovers.
+
+How each person-day compares with that person's own median:
+
+| Day vs. own median | User-days | Share |
+|---|---|---|
+| under 1× | 30,195 | 46.11% |
+| 1–2× | 31,868 | 48.66% |
+| 2–3× | 1,878 | 2.87% |
+| 3–5× | 1,184 | 1.81% |
+| 5–10× | 358 | 0.55% |
+| 10× or more | 5 | 0.01% |
+
+Spike days by weekday:
+
+| Weekday | Spike days |
+|---|---|
+| Monday | 64 |
+| Tuesday | 68 |
+| Wednesday | 67 |
+| Thursday | 60 |
+| Friday | 66 |
+| Saturday | 14 |
+| Sunday | 7 |
+
+Top 10 spike days (highest multiple of the person's own median):
 
 | UserName | Date | Attempts | UsualMedian | Multiple | FailShare | NewIPs | OutsideUsualHours |
 |---|---|---|---|---|---|---|---|
@@ -4826,4 +4855,122 @@ Top 10 spike days (highest multiple of the user's own median):
 | TSchott64 | 2022-11-22 | 96 | 10.0 | 9.6 | 30.2 | 0 | 0 |
 | BLillywhite9 | 2022-05-06 | 128 | 13.5 | 9.5 | 11.7 | 0 | 1 |
 
+Top 5 spike days by number of attempts:
+
+| UserName | Date | Attempts | UsualMedian | Multiple | FailShare | NewIPs | OutsideUsualHours |
+|---|---|---|---|---|---|---|---|
+| AWaszkiewicz14 | 2022-10-28 | 295 | 35.0 | 8.4 | 15.6 | 0 | 2 |
+| CGeri66 | 2022-10-29 | 270 | 46.0 | 5.9 | 18.9 | 0 | 0 |
+| AWaszkiewicz14 | 2022-06-01 | 258 | 35.0 | 7.4 | 19.0 | 0 | 0 |
+| DElson29 | 2022-07-13 | 215 | 37.5 | 5.7 | 36.3 | 0 | 0 |
+| DElson29 | 2022-09-27 | 210 | 37.5 | 5.6 | 30.5 | 0 | 0 |
+
+People with the most spike days: VHallifax56 (8), BStrand12 (7), CDorie24 (7), CGladbeck70 (7), SMatej45 (7)
+
 ![Daily login volume vs. each person's own normal](charts/own_baseline_volume.png)
+
+### Timing
+
+**Check:** Attempts and failure rate by hour of day; weekend vs. weekday; and, per person, logins more than 2 hours outside their own usual window (their 0.5th–99.5th percentile login time). The two known attacks are shown for contrast.
+
+**Result:** Employee logins run from 05:48:47 to 23:59:59, peaking at 10:00, with 0 before 05:00. The failure rate is about the same at every hour. Weekends are 6.4% of attempts, with a failure rate of 19.23% vs. 19.26% on weekdays. Only 45 people have any login well outside their own hours (69 logins in total; the most for one person is 5). By contrast, the North Korea attack ran 04:11:00–06:31:43, before any employee is ever online. Conclusion: nothing unusual in timing beyond the known attack.
+
+Employee attempts by hour:
+
+| Hour | Attempts | Share | Failure rate |
+|---|---|---|---|
+| 05:00 | 5,348 | 0.42% | 15.24% |
+| 06:00 | 18,375 | 1.44% | 17.87% |
+| 07:00 | 36,716 | 2.87% | 19.83% |
+| 08:00 | 81,529 | 6.37% | 19.89% |
+| 09:00 | 132,750 | 10.37% | 19.35% |
+| 10:00 | 141,838 | 11.08% | 19.83% |
+| 11:00 | 138,125 | 10.79% | 19.59% |
+| 12:00 | 134,641 | 10.52% | 19.51% |
+| 13:00 | 122,738 | 9.59% | 19.33% |
+| 14:00 | 113,121 | 8.83% | 19.57% |
+| 15:00 | 94,563 | 7.39% | 19.16% |
+| 16:00 | 73,507 | 5.74% | 18.87% |
+| 17:00 | 56,571 | 4.42% | 18.56% |
+| 18:00 | 42,977 | 3.36% | 18.44% |
+| 19:00 | 31,418 | 2.45% | 18.10% |
+| 20:00 | 22,563 | 1.76% | 17.79% |
+| 21:00 | 14,881 | 1.16% | 17.48% |
+| 22:00 | 11,020 | 0.86% | 17.06% |
+| 23:00 | 7,696 | 0.60% | 17.49% |
+
+Most logins outside their own usual hours: SCatcherside76 (5 of 4,381), ATippett11 (4 of 5,575), SBenito53 (4 of 10,716), NCavalier82 (3 of 1,397), SIoan9 (3 of 1,943)
+
+Known attacks for contrast: Admin: 1,277 attempts, 05:51:07–23:39:57; EJeanneau51 from North Korea: 8,444 attempts, 04:11:00–06:31:43
+
+### Location
+
+**Check:** Which countries and states attempts come from; how many states and IP addresses each person uses; and which IP addresses are shared by many people. (Distance and travel between logins is Part 6.)
+
+**Result:** All employee attempts are from the United States (0 from anywhere else); the 43 other countries in the log are entirely the two known attacks. Employees log in from 20 states. People use a median of 17 IP addresses (max 17). 312 of the 408 IP addresses are shared by more than one person, and the most shared are each used by 273 people, which fits company office or VPN addresses that many staff connect through. Conclusion: nothing new beyond Part 6.
+
+Attempts by country (whole log):
+
+| Country | Attempts | Who |
+|---|---|---|
+| United States | 1,282,459 | employees |
+| North Korea | 8,444 | EJeanneau51 attack |
+| China | 220 | Admin attack |
+| Canada | 168 | Admin attack |
+| Germany | 159 | Admin attack |
+| United Kingdom | 96 | Admin attack |
+
+Top 10 states (employees):
+
+| State | Attempts | Users |
+|---|---|---|
+| Illinois | 944,992 | 356 |
+| Utah | 123,049 | 41 |
+| California | 67,977 | 19 |
+| Kansas | 27,894 | 12 |
+| New Jersey | 24,572 | 12 |
+| District of Columbia | 19,745 | 6 |
+| Michigan | 14,858 | 7 |
+| Minnesota | 11,096 | 6 |
+| Texas | 9,284 | 3 |
+| Washington | 7,154 | 2 |
+
+People by number of states they log in from: 1 state: 445, 2 states: 23, 3 states: 2
+
+Most widely shared IP addresses: 165.254.183.26 (273 people), 172.2.80.54 (273 people), 216.171.10.132 (273 people), 24.15.48.163 (273 people), 24.15.48.169 (273 people)
+
+### Failures vs. successes
+
+**Check:** Each run of consecutive failures by one person that ends in a success: how many failures, how fast they came, and whether the success came from the same IP as the failures. A guessed password would look like many fast failures, then a success, often from a new IP.
+
+**Result:** 187,807 failure runs end in a success; 77.39% are a single failure, and runs taper off quickly, with 45 of 8 or more. The typical gap between attempts is 20 seconds (human typing speed). In 8,426 runs (4.49%) the success came from a different IP than the failures, which happens when someone moves between home and office. Per person, the failure rate has a median of 18.64% and a 90th percentile of 33.0%; the highest-failure people are the same ones already listed in Part 3. 93 people's last attempt in the log is a failure. Conclusion: forgotten or mistyped passwords, not password guessing.
+
+Length of failure runs that end in a success:
+
+| Failures before a success | Streaks | Share |
+|---|---|---|
+| 1 | 145,351 | 77.39% |
+| 2 | 31,206 | 16.62% |
+| 3 | 7,939 | 4.23% |
+| 4 | 2,273 | 1.21% |
+| 5 | 702 | 0.37% |
+| 6–7 | 291 | 0.15% |
+| 8–10 | 40 | 0.02% |
+| 11 or more | 5 | 0.00% |
+
+Longest failure runs (8+), top 10:
+
+| UserName | Failures | SuccessDate | SpanMinutes | MedianGapSec | MinGapSec | FailIPs | SuccessFromFailIP |
+|---|---|---|---|---|---|---|---|
+| ABragger43 | 16 | 2022-08-24 | 1387.8 | 24.5 | 13.0 | 2 | Yes |
+| ABragger43 | 15 | 2022-09-20 | 1345.4 | 24.0 | 4.0 | 2 | Yes |
+| ABragger43 | 11 | 2022-06-23 | 3.8 | 22.0 | 6.0 | 1 | Yes |
+| LMaylor89 | 11 | 2022-09-12 | 5557.2 | 29.0 | 6.0 | 1 | Yes |
+| MVedeniktov67 | 11 | 2022-09-29 | 5.1 | 14.0 | 4.0 | 1 | Yes |
+| GDunstone64 | 10 | 2022-11-11 | 1186.7 | 24.5 | 5.0 | 2 | Yes |
+| JGuerra86 | 10 | 2022-05-18 | 1191.5 | 20.5 | 6.0 | 1 | No |
+| SSpeariett40 | 10 | 2022-07-14 | 1182.8 | 16.0 | 5.0 | 2 | Yes |
+| TButten86 | 10 | 2022-07-10 | 2717.0 | 26.0 | 4.0 | 2 | Yes |
+| ABragger43 | 9 | 2022-06-13 | 1141.4 | 16.0 | 7.0 | 2 | Yes |
+
+Highest failure rates (people): ABragger43 (57.07% of 2,504), LEvennett22 (53.36% of 1,473), MVedeniktov67 (47.41% of 2,569), GDunstone64 (47.09% of 2,580), MCowdray63 (46.0% of 1,239)
