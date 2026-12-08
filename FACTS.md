@@ -1,7 +1,12 @@
 # FACTS
 
+## Part 1 — Totals and failure rate
+
 - a. Total login attempts in the data set: 1,292,180
 - b. Percentage of all logins that failed: 19.85%
+
+## Part 2 — Logins by day of week and per active day
+
 - c. Total login attempts by day of week:
 
 | Day | Login attempts |
@@ -18,11 +23,13 @@
 
 - d. Average login attempts per employee per active day: 19.68
 
-## Employee login counts
+## Part 3 — Employee logins, failure rates, and account checks
+
+### Employee login counts
 
 - `employee_logins.csv` (employee_data LEFT JOIN login_log on UserName): 1,474 rows
 
-## Failure rate by username (top 15)
+### Failure rate by username (top 15)
 
 Every username with at least one attempt in the log (472 distinct), employee or not (login_log LEFT JOIN employee_data on UserName). Failure rate = failed ÷ total attempts. Ties broken by total attempts (more first), then username.
 
@@ -46,7 +53,7 @@ Every username with at least one attempt in the log (472 distinct), employee or 
 
 ![Top usernames by login failure rate](charts/username_failure_rates.png)
 
-## Logins after termination
+### Logins after termination
 
 Logins dated 1+ days after the employee's EndDate (login_log INNER JOIN employee_data; blank EndDate skipped): 4,595 logins
 
@@ -4648,7 +4655,7 @@ Logins dated 1+ days after the employee's EndDate (login_log INNER JOIN employee
 | 6334576 | Hugues MacMenamin | 2022-11-18 | 2022-11-30 | Success |
 | 6334616 | Hugues MacMenamin | 2022-11-18 | 2022-11-30 | Success |
 
-## Current employees with no login in 30+ days (as of 2022-12-01)
+### Current employees with no login in 30+ days (as of 2022-12-01)
 
 Not terminated (EndDate blank or after today), at least one login; last login = latest attempt of any result: 2 employees
 
@@ -4657,7 +4664,7 @@ Not terminated (EndDate blank or after today), at least one login; last login = 
 | AFilon70 | 2022-08-16 | 107 |
 | EJeanneau51 | 2022-10-17 | 45 |
 
-## Login attempts with no matching employee
+### Login attempts with no matching employee
 
 - Total attempts whose UserName is not in employee_data.csv: 1,277
 - Succeeded: 0
@@ -4710,7 +4717,9 @@ Failures by country:
 | Philippines | 1 |
 | Vietnam | 1 |
 
-## Missing LogEntry numbers
+## Part 4 — Deleted login records
+
+### Missing LogEntry numbers
 
 - Total missing LogEntry numbers: 439 (full list in `missing_log_entries.csv`)
 - Separate gaps: 418 — 399 of 1 missing in a row, 17 of 2 missing in a row, 2 of 3 missing in a row
@@ -4733,7 +4742,7 @@ Missing records per date (date taken from the surviving record just before each 
 | 2022-08-08 | 59 |
 | 2022-08-09 | 44 |
 
-## Whose records were deleted
+### Whose records were deleted
 
 Compared against the 472 regular users (active on 60+ dates). Each deleted record's date and hour come from the surviving record just before it, since the log is in time order.
 
@@ -4757,7 +4766,7 @@ Closest match between the deleted records' hour pattern and each user's own (cos
 | LFitzsimmons94 | 0.993 | 15.62 | 11–23 |
 | HJosephson14 | 0.993 | 43.35 | 11–23 |
 
-## Holidays (company closed)
+## Part 5 — Holidays (company closed)
 
 Expected = average logins on the same weekday in the 4 weeks before and after each holiday (a normal working day; other holidays excluded; Thanksgiving uses only the weeks before, since the log ends 2022-11-30). Closed-day reference: average Sunday = 717.23 logins. Full detail in `holiday_summary.csv`.
 
@@ -4778,7 +4787,7 @@ Which holiday doesn't match (fewer logins than an average Sunday = matches):
 - **Labor Day**: Matches expectation: 169 logins, 2.13% of a normal Monday and below the average Sunday (717).
 - **Thanksgiving**: Matches expectation: 180 logins, 2.13% of a normal Thursday and below the average Sunday (717).
 
-## Travel distance between consecutive U.S. logins
+## Part 6 — Travel distance between consecutive U.S. logins
 
 Only U.S. logins. Each user's attempts are put in time order and every consecutive pair is measured: great-circle (haversine) distance in miles between the two lat/long points, hours between them, and implied speed = miles ÷ hours.
 
@@ -4800,7 +4809,7 @@ Flagged pairs by user:
 
 ![Distance vs. time between consecutive U.S. logins](charts/distance_flags.png)
 
-## Part 7: each person compared with their own normal
+## Part 7 — What we found on our own: each person compared with their own normal
 
 Population: every login attempt except the two accounts already explained as attacks (Admin in Part 3, EJeanneau51 in Part 5). They appear below only as a contrast.
 

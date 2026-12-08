@@ -856,7 +856,7 @@ def own_baseline_section(own, det, chart_rel):
                     "what the account-lockout setting is and whether it is enforced.",
     }
     lines = [
-        "## Part 7: each person compared with their own normal",
+        "## Part 7 \u2014 What we found on our own: each person compared with their own normal",
         "",
         "Population: every login attempt except the two accounts already explained as attacks "
         "(Admin in Part 3, EJeanneau51 in Part 5). They appear below only as a contrast.",
@@ -1314,8 +1314,13 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
     lines = [
         "# FACTS",
         "",
+        "## Part 1 \u2014 Totals and failure rate",
+        "",
         f"- a. Total login attempts in the data set: {total:,}",
         f"- b. Percentage of all logins that failed: {fail:.2f}%",
+        "",
+        "## Part 2 \u2014 Logins by day of week and per active day",
+        "",
         "- c. Total login attempts by day of week:",
         "",
         "| Day | Login attempts |",
@@ -1326,11 +1331,13 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         "",
         f"- d. Average login attempts per employee per active day: {avg_active:.2f}",
         "",
-        "## Employee login counts",
+        "## Part 3 \u2014 Employee logins, failure rates, and account checks",
+        "",
+        "### Employee login counts",
         "",
         f"- `employee_logins.csv` (employee_data LEFT JOIN login_log on UserName): {len(emp_rows):,} rows",
         "",
-        "## Failure rate by username (top 15)",
+        "### Failure rate by username (top 15)",
         "",
         f"Every username with at least one attempt in the log ({n_usernames:,} distinct), "
         "employee or not (login_log LEFT JOIN employee_data on UserName). "
@@ -1348,7 +1355,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         "",
         f"![Top usernames by login failure rate]({fail_chart.relative_to(base).as_posix()})",
         "",
-        "## Logins after termination",
+        "### Logins after termination",
         "",
         "Logins dated 1+ days after the employee's EndDate "
         f"(login_log INNER JOIN employee_data; blank EndDate skipped): {len(after_end):,} logins",
@@ -1356,14 +1363,14 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         *(md_table(after_end, ["LogEntry", "EmployeeName", "EndDate", "LoginDate", "LoginSuccess"])
           if after_end else ["_None._"]),
         "",
-        f"## Current employees with no login in {30}+ days (as of {TODAY.isoformat()})",
+        f"### Current employees with no login in {30}+ days (as of {TODAY.isoformat()})",
         "",
         "Not terminated (EndDate blank or after today), at least one login; "
         f"last login = latest attempt of any result: {len(stale):,} employees",
         "",
         *(md_table(stale, ["UserName", "LastLoginDate", "TimeToLogin"]) if stale else ["_None._"]),
         "",
-        "## Login attempts with no matching employee",
+        "### Login attempts with no matching employee",
         "",
         f"- Total attempts whose UserName is not in employee_data.csv: {orphan['total']:,}",
         f"- Succeeded: {orphan['success']:,}",
@@ -1374,7 +1381,9 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         *(md_table([{"Country": c, "Failures": f"{n:,}"} for c, n in orphan["failures_by_country"]],
                    ["Country", "Failures"]) if orphan["failures_by_country"] else ["_None._"]),
         "",
-        "## Missing LogEntry numbers",
+        "## Part 4 \u2014 Deleted login records",
+        "",
+        "### Missing LogEntry numbers",
         "",
         f"- Total missing LogEntry numbers: {len(missing):,} "
         f"(full list in `missing_log_entries.csv`)",
@@ -1385,7 +1394,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
         "",
         *md_table([{"Date": d, "Missing": n} for d, n in suspects["missing_per_date"]], ["Date", "Missing"]),
         "",
-        "## Whose records were deleted",
+        "### Whose records were deleted",
         "",
         f"Compared against the {suspects['regular_users']:,} regular users "
         "(active on 60+ dates). Each deleted record's date and hour come from the "
@@ -1413,7 +1422,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
                    for sim, u in suspects["hour_similarity_top"]],
                   ["UserName", "Similarity", "Avg attempts / active day", "Hours active"]),
         "",
-        "## Holidays (company closed)",
+        "## Part 5 \u2014 Holidays (company closed)",
         "",
         f"Expected = average logins on the same weekday in the {BASELINE_WEEKS} weeks before and "
         f"after each holiday (a normal working day; other holidays excluded; Thanksgiving uses "
@@ -1441,7 +1450,7 @@ def write_facts(login_path=LOGIN_LOG, employee_path=EMPLOYEES, out=FACTS_FILE):
           ([f"- **{r['Holiday']}**: {r['Finding']}"]
            + ([f"  - Investigate: {r['Investigate']}"] if r["Investigate"] else []))],
         "",
-        "## Travel distance between consecutive U.S. logins",
+        "## Part 6 \u2014 Travel distance between consecutive U.S. logins",
         "",
         "Only U.S. logins. Each user's attempts are put in time order and every consecutive pair "
         "is measured: great-circle (haversine) distance in miles between the two lat/long points, "
